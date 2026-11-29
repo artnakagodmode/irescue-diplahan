@@ -2,7 +2,9 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertTriangle, FileText, Map, Shield, Bell, ChevronRight, Phone } from 'lucide-react';
+import {
+  AlertTriangle, Bell, ChevronRight, FileText, Map, Phone, Shield,
+} from 'lucide-react';
 
 const actions = [
   { label: 'Report Emergency', href: '/resident/report', icon: AlertTriangle, color: 'text-[hsl(var(--severity-critical))]', desc: 'Submit a new emergency report with GPS coordinates' },
@@ -16,16 +18,19 @@ export default function ResidentHome() {
   const { profile } = useAuth();
 
   return (
+    <>
     <div className="p-4 md:p-8 max-w-3xl mx-auto">
       {/* Header */}
-      <div className="mb-8">
-        <p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">Resident Portal</p>
-        <h1 className="text-2xl font-bold text-balance">
-          Hello, {profile?.full_name?.split(' ')[0] ?? 'Resident'}
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          LDRRMO Diplahan Emergency Response System
-        </p>
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground mb-2">Resident Portal</p>
+          <h1 className="text-2xl font-bold text-balance">
+            Hello, {profile?.full_name?.split(' ')[0] ?? 'Resident'}
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            LDRRMO Diplahan Emergency Response System
+          </p>
+        </div>
       </div>
 
       {/* Emergency CTA */}
@@ -75,5 +80,6 @@ export default function ResidentHome() {
         ))}
       </div>
     </div>
+    </>
   );
 }

@@ -33,6 +33,37 @@ const shelterIcon = markerIcon('#64748b', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1
 
 interface SelectedReport extends EmergencyReport { _selected?: boolean }
 
+function createIncidentPopup(report: EmergencyReport, onDrawRoute: (() => void) | null) {
+  const content = document.createElement('div');
+  const heading = document.createElement('strong');
+  heading.textContent = `${report.emergency_type} incident`;
+  content.append(heading);
+
+  const details = document.createElement('p');
+  details.textContent = `Severity: ${report.severity} · Status: ${report.status.replace('_', ' ')}`;
+  content.append(details);
+
+  if (report.address_text) {
+    const address = document.createElement('p');
+    address.textContent = report.address_text;
+    content.append(address);
+  }
+
+  if (onDrawRoute) {
+    const routeButton = document.createElement('button');
+    routeButton.type = 'button';
+    routeButton.textContent = 'Draw alternate route';
+    routeButton.className = 'mt-2 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700';
+    routeButton.addEventListener('click', event => {
+      event.stopPropagation();
+      onDrawRoute();
+    });
+    content.append(routeButton);
+  }
+
+  return content;
+}
+
 export default function DashboardMap({ embedded = false }: { embedded?: boolean }) {
   const mapRef = useRef<L.Map | null>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
@@ -110,6 +141,16 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     setLoading(false);
   }, []);
 
+  const startRouteDrawing = useCallback((report: EmergencyReport) => {
+    if (report.emergency_type !== 'landslide' || !canAssignResponders) return;
+    setSelected(report);
+    setRoutePoints([]);
+    setRouteTitle('Landslide detour');
+    setDispatchOpen(false);
+    setDrawingRoute(true);
+    toast.info('Click the map to draw a route around the landslide. Add at least two points.');
+  }, [canAssignResponders]);
+
   useEffect(() => { loadData(); }, [loadData]);
 
   useEffect(() => {
@@ -185,16 +226,31 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
           interactive: false,
         }).addTo(reportLayer);
       }
-      L.marker([r.latitude, r.longitude], {
+      const marker = L.marker([r.latitude, r.longitude], {
         icon: markerIcon(
           '#c62828',
           '<path d="M12 8v4m0 4h.01"/><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0Z"/>',
           hasActiveLocation || pulsingReportIds.has(r.id),
         ),
+        interactive: true,
+        keyboard: true,
+        title: `Open ${r.emergency_type} incident details`,
+        alt: `${r.emergency_type} incident`,
+        riseOnHover: true,
+        bubblingMouseEvents: false,
       })
         .bindTooltip(`${pulsingReportIds.has(r.id) ? 'NEW · ' : ''}${r.emergency_type.toUpperCase()} · ${r.severity.toUpperCase()}`, { direction: 'top' })
-        .on('click', () => setSelected(r))
-      .addTo(reportLayer);
+        .bindPopup(createIncidentPopup(
+          r,
+          r.emergency_type === 'landslide' && canAssignResponders
+            ? () => startRouteDrawing(r)
+            : null,
+        ))
+        .on('click', event => {
+          L.DomEvent.stopPropagation(event.originalEvent);
+          setSelected(r);
+        })
+        .addTo(reportLayer);
     });
     devices.filter(device => device.status === 'active').forEach(device => {
       L.marker([device.latitude, device.longitude], { icon: sensorIcon })
@@ -206,7 +262,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .bindTooltip(c.name, { direction: 'top' })
         .addTo(reportLayer);
     });
-  }, [reports, centers, devices, pulsingReportIds, dismissedPingIds]);
+  }, [reports, centers, devices, pulsingReportIds, dismissedPingIds, canAssignResponders, startRouteDrawing]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -327,15 +383,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
       await loadData();
     }
     setDispatching(false);
-  };
-
-  const startRouteDrawing = () => {
-    if (!selected || selected.emergency_type !== 'landslide') return;
-    setRoutePoints([]);
-    setRouteTitle('Landslide detour');
-    setDispatchOpen(false);
-    setDrawingRoute(true);
-    toast.info('Click the map to draw a route around the landslide. Add at least two points.');
   };
 
   const cancelRouteDrawing = () => {
@@ -514,7 +561,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
                     <>
                       <p className="text-xs font-semibold"><Route className="mr-1 inline h-3.5 w-3.5" />Landslide detour</p>
                       <p className="text-[11px] leading-relaxed">Draw a proposed route around the affected area and publish it to the resident incident map.</p>
-                      <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={startRouteDrawing}>
+                      <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={() => startRouteDrawing(selected)}>
                         <Route className="mr-1.5 h-3.5 w-3.5" />Draw alternate route
                       </Button>
                     </>

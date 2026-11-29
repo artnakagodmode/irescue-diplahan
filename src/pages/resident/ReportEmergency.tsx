@@ -1,14 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { submitReport } from '@/lib/api';
 import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
-import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
+import { DIPLAHAN_BOUNDS, diplomahanBoundaries } from '@/data/diplahan-boundary';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -83,7 +81,7 @@ export default function ReportEmergency() {
   const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
   const [selectedBarangay, setSelectedBarangay] = useState('');
   const [selectedStreet, setSelectedStreet] = useState('');
-  const [pinSource, setPinSource] = useState<'street' | 'map' | null>(null);
+  const [locationSource, setLocationSource] = useState<'street' | 'barangay' | null>(null);
   const [streetChoices, setStreetChoices] = useState<StreetChoice[]>([]);
   const [streetLoading, setStreetLoading] = useState(false);
   const [streetError, setStreetError] = useState('');
@@ -94,69 +92,14 @@ export default function ReportEmergency() {
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const locationMapContainerRef = useRef<HTMLDivElement>(null);
-  const locationMapRef = useRef<L.Map | null>(null);
-  const locationMarkerRef = useRef<L.Marker | null>(null);
   const streetRequestRef = useRef<AbortController | null>(null);
 
   const form = useForm<FormData>({ resolver: zodResolver(schema) });
-
-  useEffect(() => {
-    if (locationMethod !== 'manual' || step !== 1 || !locationMapContainerRef.current || locationMapRef.current) return;
-
-    const map = L.map(locationMapContainerRef.current, { center: DIPLAHAN_CENTER, zoom: 12 });
-    locationMapRef.current = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap contributors',
-      maxZoom: 19,
-    }).addTo(map);
-    L.geoJSON(diplomahanBoundaries as never, {
-      style: { color: '#89151f', weight: 2, fillOpacity: 0.03, dashArray: '5 5' },
-    }).addTo(map);
-    map.fitBounds(DIPLAHAN_BOUNDS, { padding: [12, 12] });
-
-    const pinIcon = L.divIcon({
-      html: '<span style="display:block;width:22px;height:22px;border:3px solid white;border-radius:50%;background:#b91c1c;box-shadow:0 1px 8px #0009"></span>',
-      className: '',
-      iconSize: [22, 22],
-      iconAnchor: [11, 11],
-    });
-    map.on('click', event => {
-      if (!isWithinDiplahan(event.latlng.lat, event.latlng.lng)) {
-        toast.error('Choose a location inside Diplahan.');
-        return;
-      }
-      const point = {
-        lat: Number(event.latlng.lat.toFixed(6)),
-        lng: Number(event.latlng.lng.toFixed(6)),
-        accuracy: 0,
-      };
-      setCoords(point);
-      setPinSource('map');
-      locationMarkerRef.current?.setLatLng([point.lat, point.lng]);
-      if (!locationMarkerRef.current) {
-        locationMarkerRef.current = L.marker([point.lat, point.lng], { icon: pinIcon }).addTo(map);
-      }
-    });
-
-    return () => {
-      map.remove();
-      locationMapRef.current = null;
-      locationMarkerRef.current = null;
-    };
-  }, [locationMethod, selectedBarangay, step]);
 
   useEffect(() => () => {
     streetRequestRef.current?.abort();
     streetRequestRef.current = null;
   }, []);
-
-  useEffect(() => {
-    const marker = locationMarkerRef.current;
-    const map = locationMapRef.current;
-    if (!coords || !marker || !map || locationMethod !== 'manual') return;
-    marker.setLatLng([coords.lat, coords.lng]);
-  }, [coords, locationMethod]);
 
   const captureGPS = useCallback(() => new Promise<GeolocationPosition>((resolve, reject) => {
     if (!navigator.geolocation) {
@@ -180,7 +123,7 @@ export default function ReportEmergency() {
     setStreetChoices([]);
     setStreetLoading(false);
     setStreetError('');
-    setPinSource(null);
+    setLocationSource(null);
     setGpsError('');
     setGpsLoading(true);
     try {
@@ -188,7 +131,7 @@ export default function ReportEmergency() {
       setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
       toast.success('Location captured');
     } catch {
-      setGpsError('Could not access your location. Check browser permission and try again, or choose a barangay and pin the location on the map.');
+      setGpsError('Could not access your location. Check browser permission and try again, or choose a barangay and mapped street.');
     } finally {
       setGpsLoading(false);
     }
@@ -203,31 +146,40 @@ export default function ReportEmergency() {
     setStreetLoading(false);
     setStreetError('');
     setCoords(null);
-    setPinSource(null);
-    locationMarkerRef.current?.remove();
-    locationMarkerRef.current = null;
-    locationMapRef.current?.fitBounds(DIPLAHAN_BOUNDS, { padding: [12, 12] });
+    setLocationSource(null);
     if (!barangay) return;
 
     const controller = new AbortController();
     streetRequestRef.current = controller;
     setStreetLoading(true);
     try {
-      const bounds = L.latLngBounds(DIPLAHAN_BOUNDS);
-      const query = new URL('https://photon.komoot.io/api/');
-      query.searchParams.set('q', `${barangay} Diplahan Zamboanga Sibugay`);
-      query.searchParams.set('layer', 'street');
-      query.searchParams.set(
-        'bbox',
-        `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`,
-      );
-      query.searchParams.set('limit', '50');
-      query.searchParams.set('lang', 'en');
-      const response = await fetch(query, { signal: controller.signal });
-      if (!response.ok) throw new Error(`Street lookup failed (${response.status}).`);
-      const data = (await response.json()) as PhotonResponse;
       const normalizedBarangay = barangay.toLocaleLowerCase();
-      const choices = (data.features ?? []).flatMap(feature => {
+      const bbox = `${DIPLAHAN_BOUNDS[0][1]},${DIPLAHAN_BOUNDS[0][0]},${DIPLAHAN_BOUNDS[1][1]},${DIPLAHAN_BOUNDS[1][0]}`;
+
+      const streetQuery = new URL('https://photon.komoot.io/api/');
+      streetQuery.searchParams.set('q', `${barangay} Diplahan Zamboanga Sibugay`);
+      streetQuery.searchParams.set('layer', 'street');
+      streetQuery.searchParams.set('bbox', bbox);
+      streetQuery.searchParams.set('limit', '50');
+      streetQuery.searchParams.set('lang', 'en');
+
+      const barangayQuery = new URL('https://photon.komoot.io/api/');
+      barangayQuery.searchParams.set('q', `${barangay} Diplahan Zamboanga Sibugay`);
+      barangayQuery.searchParams.set('bbox', bbox);
+      barangayQuery.searchParams.set('limit', '20');
+      barangayQuery.searchParams.set('lang', 'en');
+
+      const [streetResult, barangayResult] = await Promise.allSettled([
+        fetch(streetQuery, { signal: controller.signal }),
+        fetch(barangayQuery, { signal: controller.signal }),
+      ]);
+
+      const streetResponse = streetResult.status === 'fulfilled' ? streetResult.value : null;
+      const barangayResponse = barangayResult.status === 'fulfilled' ? barangayResult.value : null;
+      const streetData = streetResponse?.ok ? (await streetResponse.json()) as PhotonResponse : null;
+      const barangayData = barangayResponse?.ok ? (await barangayResponse.json()) as PhotonResponse : null;
+
+      const choices = (streetData?.features ?? []).flatMap(feature => {
         const properties = feature.properties;
         const coordinates = feature.geometry?.coordinates;
         if (
@@ -250,12 +202,29 @@ export default function ReportEmergency() {
       const uniqueChoices = [...new Map(choices.map(choice => [choice.name, choice])).values()];
       setStreetChoices(uniqueChoices);
       if (uniqueChoices.length === 0) {
-        setStreetError('OpenStreetMap has no named streets mapped for this barangay yet. Tap the map below to place the exact incident pin.');
+        setStreetError('OpenStreetMap has no named streets mapped for this barangay yet.');
+      }
+
+      const barangayFeature = (barangayData?.features ?? []).find(feature => {
+        const properties = feature.properties;
+        const coordinates = feature.geometry?.coordinates;
+        if (properties?.countrycode !== 'PH' || !coordinates) return false;
+        const [longitude, latitude] = coordinates;
+        if (!isWithinDiplahan(latitude, longitude)) return false;
+        return [properties.name, properties.locality, properties.district]
+          .some(value => value?.trim().toLocaleLowerCase().includes(normalizedBarangay));
+      });
+      if (barangayFeature?.geometry?.coordinates) {
+        const [longitude, latitude] = barangayFeature.geometry.coordinates;
+        setCoords({ lat: latitude, lng: longitude, accuracy: 0 });
+        setLocationSource('barangay');
+      } else {
+        setStreetError('Could not verify an approximate barangay location for this selection.');
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
       const message = error instanceof Error ? error.message : 'Could not load mapped streets.';
-      setStreetError(`${message} You can still place the incident pin directly on the map.`);
+      setStreetError(`${message} An approximate location could not be verified.`);
     } finally {
       if (streetRequestRef.current === controller) {
         streetRequestRef.current = null;
@@ -270,18 +239,7 @@ export default function ReportEmergency() {
     if (!choice) return;
     const point = { lat: choice.latitude, lng: choice.longitude, accuracy: 0 };
     setCoords(point);
-    setPinSource('street');
-    locationMapRef.current?.setView([point.lat, point.lng], 17);
-    if (locationMapRef.current) {
-      const icon = L.divIcon({
-        html: '<span style="display:block;width:22px;height:22px;border:3px solid white;border-radius:50%;background:#b91c1c;box-shadow:0 1px 8px #0009"></span>',
-        className: '',
-        iconSize: [22, 22],
-        iconAnchor: [11, 11],
-      });
-      if (locationMarkerRef.current) locationMarkerRef.current.setLatLng([point.lat, point.lng]);
-      else locationMarkerRef.current = L.marker([point.lat, point.lng], { icon }).addTo(locationMapRef.current!);
-    }
+    setLocationSource('street');
   };
 
   const continueToDetails = () => {
@@ -294,7 +252,7 @@ export default function ReportEmergency() {
       return;
     }
     if (locationMethod === 'manual' && (!selectedBarangay || !coords)) {
-      toast.error('Choose a barangay and select a street or tap the map to pin the location.');
+      toast.error('Choose a barangay with a verified approximate location.');
       return;
     }
     setStep(2);
@@ -311,6 +269,11 @@ export default function ReportEmergency() {
   const onSubmit = async (values: FormData) => {
     if (!locationMethod) {
       toast.error('Choose how you want to provide the incident location.');
+      setStep(1);
+      return;
+    }
+    if (locationMethod === 'manual' && (!selectedBarangay || !coords)) {
+      toast.error('Choose a barangay with a verified approximate location.');
       setStep(1);
       return;
     }
@@ -340,7 +303,7 @@ export default function ReportEmergency() {
         latitude: location?.lat ?? null,
         longitude: location?.lng ?? null,
         address_text: locationMethod === 'manual'
-          ? `Brgy. ${selectedBarangay}${selectedStreet ? `, ${selectedStreet}` : ', selected map pin'}`
+          ? `Brgy. ${selectedBarangay}${selectedStreet ? `, ${selectedStreet}` : ''}`
           : '',
         photo_url: null,
         photo: photoFile,
@@ -425,7 +388,7 @@ export default function ReportEmergency() {
                   setStreetChoices([]);
                   setStreetLoading(false);
                   setStreetError('');
-                  setPinSource(null);
+                  setLocationSource(null);
                   setGpsError('');
                 }}
                 className={`flex w-full items-start gap-3 rounded-lg border p-4 text-left transition-colors ${locationMethod === 'manual' ? 'border-[#89151f] bg-[#89151f]/5 ring-1 ring-[#89151f]' : 'border-slate-300 bg-white hover:border-[#89151f]/60'}`}
@@ -435,7 +398,7 @@ export default function ReportEmergency() {
                 </span>
                 <span>
                   <span className="block text-sm font-semibold text-slate-900">Enter a location manually</span>
-                  <span className="mt-1 block text-xs leading-relaxed text-slate-700">Choose a barangay and street, then pin the exact spot on the map.</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-slate-700">Choose a barangay and an optional mapped street.</span>
                 </span>
               </button>
 
@@ -502,30 +465,26 @@ export default function ReportEmergency() {
                       <p className="text-xs text-slate-700">
                         {streetLoading
                           ? 'Searching OpenStreetMap for named streets in this barangay…'
-                          : streetError || 'Selecting a street places an approximate pin. Tap the map to mark the exact incident location.'}
+                          : streetError || 'Selecting a mapped street refines the approximate location.'}
                       </p>
                     </div>
                   )}
 
                   {selectedBarangay && (
-                    <>
+                    <div className="space-y-1">
                       <p className="text-xs font-medium text-slate-900">
                         {coords
-                          ? pinSource === 'map' ? 'Exact map pin selected.' : 'Approximate street pin selected.'
-                          : 'Tap the map to place an exact pin for this incident.'}
+                          ? locationSource === 'street'
+                            ? 'Approximate street location selected.'
+                            : 'Approximate barangay location selected.'
+                          : 'No approximate location could be verified for this barangay.'}
                       </p>
-                      <div
-                        ref={locationMapContainerRef}
-                        aria-label="Choose the exact incident location on the map"
-                        className="h-64 w-full overflow-hidden rounded border border-slate-300 bg-slate-200"
-                      />
                       {coords && (
                         <p className="break-all text-xs text-slate-700">
-                          Pin: {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
+                          Approximate coordinates: {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
                         </p>
                       )}
-                      <p className="text-[10px] text-slate-600">Map data © OpenStreetMap contributors</p>
-                    </>
+                    </div>
                   )}
                 </div>
               )}

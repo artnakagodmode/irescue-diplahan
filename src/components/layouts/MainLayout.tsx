@@ -1,12 +1,11 @@
 import {
   Activity, AlertTriangle, BarChart2, Bell, BookOpen, ChevronRight, Cpu, FileText, Home,
-  LayoutDashboard, LogOut, Map, Menu, Phone, Radio, Settings, Shield, Users, Volume2,
+  LayoutDashboard, LogOut, Map, Menu, Phone, Radio, Settings, Shield, Users, Volume2, X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { useAuth } from '@/contexts/AuthContext';
 import { useIncidentAlerts } from '@/contexts/IncidentAlertContext';
 import { cn } from '@/lib/utils';
@@ -44,7 +43,10 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'System Config', href: '/admin/config', icon: Settings, roles: ['admin'] },
 ];
 
-function SidebarContent({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
+function SidebarContent({ onNavigate, compact = false }: {
+  onNavigate?: () => void;
+  compact?: boolean;
+}) {
   const { profile, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -98,7 +100,8 @@ function SidebarContent({ onNavigate, compact = false }: { onNavigate?: () => vo
                       to={item.href}
                       onClick={onNavigate}
                       className={cn(
-                        'flex items-center gap-3 border-l-2 border-transparent px-3 py-2.5 text-xs transition-colors',
+                        'flex items-center gap-3 border-l-2 border-transparent py-2.5 text-xs transition-colors',
+                        'px-3',
                         isActive
                           ? 'border-l-white bg-white/15 font-semibold text-white'
                           : 'text-sidebar-foreground hover:border-l-white/50 hover:bg-sidebar-accent hover:text-white'
@@ -168,16 +171,17 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-[#74151d] px-3 text-white shadow-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="md:hidden">
-          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open navigation menu" className="h-8 w-8 text-white hover:bg-white/10 hover:text-white">
-                <Menu className="h-4 w-4" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="dashboard-theme w-60 border-white/10 bg-sidebar p-0 text-white">
-              <SidebarContent onNavigate={() => setMobileOpen(false)} />
-            </SheetContent>
-          </Sheet>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileOpen}
+              aria-controls={mobileOpen ? 'mobile-navigation' : undefined}
+              className="h-8 w-8 text-white hover:bg-white/10 hover:text-white"
+              onClick={() => setMobileOpen(open => !open)}
+            >
+              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </Button>
           </div>
           <Link to="/dashboard" className="flex min-w-0 items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/10">
@@ -223,6 +227,15 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="flex min-h-0 flex-1">
+        {mobileOpen && (
+          <aside
+            id="mobile-navigation"
+            aria-label="Mobile navigation"
+            className="flex w-44 shrink-0 flex-col border-r border-sidebar-border md:hidden"
+          >
+            <SidebarContent compact onNavigate={() => setMobileOpen(false)} />
+          </aside>
+        )}
         <aside className="hidden w-48 shrink-0 flex-col md:flex">
           <SidebarContent compact />
         </aside>

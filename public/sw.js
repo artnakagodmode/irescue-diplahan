@@ -9,6 +9,8 @@ const STATIC_URLS = [
   '/',
   '/manifest.json',
   '/favicon.png',
+  '/icons/app-icon-192.png',
+  '/icons/app-icon-512.png',
 ];
 
 // ── Install: pre-cache the app shell ─────────────────────────

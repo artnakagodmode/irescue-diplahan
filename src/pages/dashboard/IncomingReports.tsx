@@ -12,9 +12,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { toast } from 'sonner';
 import {
   FileText, Filter, MapPin, Clock, User, ChevronRight,
-  RefreshCw, AlertTriangle, CheckCircle2, UserPlus,
+  RefreshCw, AlertTriangle, CheckCircle2, UserPlus, Volume2,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { useIncidentAlerts } from '@/contexts/IncidentAlertContext';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'all', label: 'All Statuses' },
@@ -43,6 +44,7 @@ const SEVERITY_OPTIONS: { value: string; label: string }[] = [
 
 export default function IncomingReports() {
   const { user, profile } = useAuth();
+  const { acknowledgeReport } = useIncidentAlerts();
   const [reports, setReports] = useState<EmergencyReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
@@ -209,6 +211,19 @@ export default function IncomingReports() {
                 <DialogTitle className="capitalize text-balance">
                   {selected.emergency_type} Emergency — {selected.severity} severity
                 </DialogTitle>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="mt-3 w-full"
+                  onClick={() => {
+                    acknowledgeReport(selected.id);
+                    toast.success('Emergency siren acknowledged');
+                  }}
+                >
+                  <Volume2 className="mr-2 h-4 w-4" />
+                  Acknowledge and silence siren
+                </Button>
               </DialogHeader>
 
               <div className="space-y-5 mt-2">

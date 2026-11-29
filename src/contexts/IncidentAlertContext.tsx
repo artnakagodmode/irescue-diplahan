@@ -6,27 +6,37 @@ import { getAllReports } from '@/lib/api';
 interface IncidentAlertContextValue {
   soundEnabled: boolean;
   enableSound: () => Promise<void>;
+  acknowledgeReport: (reportId: string) => void;
 }
 
 const IncidentAlertContext = createContext<IncidentAlertContextValue | null>(null);
 
 function playIncidentAlertTone(context: AudioContext) {
   const startTime = context.currentTime;
+  const masterGain = context.createGain();
+  const compressor = context.createDynamicsCompressor();
+  masterGain.gain.setValueAtTime(0.9, startTime);
+  compressor.threshold.setValueAtTime(-18, startTime);
+  compressor.knee.setValueAtTime(12, startTime);
+  compressor.ratio.setValueAtTime(12, startTime);
+  masterGain.connect(compressor);
+  compressor.connect(context.destination);
 
-  [880, 660].forEach((frequency, index) => {
-    const toneStart = startTime + index * 0.24;
+  [740, 980, 740, 980].forEach((frequency, index) => {
+    const toneStart = startTime + index * 0.22;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
 
-    oscillator.type = 'sine';
+    oscillator.type = 'square';
     oscillator.frequency.setValueAtTime(frequency, toneStart);
     gain.gain.setValueAtTime(0.0001, toneStart);
-    gain.gain.exponentialRampToValueAtTime(0.18, toneStart + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, toneStart + 0.2);
+    gain.gain.exponentialRampToValueAtTime(0.55, toneStart + 0.012);
+    gain.gain.setValueAtTime(0.55, toneStart + 0.17);
+    gain.gain.exponentialRampToValueAtTime(0.0001, toneStart + 0.205);
     oscillator.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(masterGain);
     oscillator.start(toneStart);
-    oscillator.stop(toneStart + 0.21);
+    oscillator.stop(toneStart + 0.215);
   });
 }
 
@@ -41,6 +51,15 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
   const pollingRef = useRef(false);
   const lastPollErrorRef = useRef<string | null>(null);
   const isStaff = profile?.role === 'ldrrmo_staff' || profile?.role === 'supervisor' || profile?.role === 'admin';
+  const acknowledgedIdsStorageKey = 'ldrrmo-acknowledged-emergency-reports';
+
+  const getAcknowledgedIds = useCallback(() => {
+    try {
+      return new Set<string>(JSON.parse(sessionStorage.getItem(acknowledgedIdsStorageKey) ?? '[]') as string[]);
+    } catch {
+      return new Set<string>();
+    }
+  }, []);
 
   const stopAlarm = useCallback(() => {
     if (alarmTimerRef.current !== null) {
@@ -61,14 +80,21 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
         return;
       }
       if (context.state === 'running') playIncidentAlertTone(context);
-    }, 900);
+    }, 1050);
   }, [stopAlarm]);
 
   const acknowledgeReport = useCallback((reportId: string) => {
     pendingAlertIdsRef.current.delete(reportId);
+    const acknowledgedIds = getAcknowledgedIds();
+    acknowledgedIds.add(reportId);
+    try {
+      sessionStorage.setItem(acknowledgedIdsStorageKey, JSON.stringify([...acknowledgedIds]));
+    } catch {
+      // The siren still stops for this session even if storage is unavailable.
+    }
     toast.dismiss(`incident-${reportId}`);
     if (pendingAlertIdsRef.current.size === 0) stopAlarm();
-  }, [stopAlarm]);
+  }, [getAcknowledgedIds, stopAlarm]);
 
   const enableSound = useCallback(async () => {
     if (soundEnabledRef.current) return;
@@ -118,6 +144,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
         if (seenReportIdsRef.current) {
           const newReports = data.filter(report => !seenReportIdsRef.current?.has(report.id));
           newReports.forEach(report => {
+            if (getAcknowledgedIds().has(report.id)) return;
             pendingAlertIdsRef.current.add(report.id);
             toast.error(`New ${report.emergency_type} report`, {
               description: `${report.severity} severity${report.address_text ? ` · ${report.address_text}` : ''}`,
@@ -130,6 +157,24 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
             });
           });
           startAlarm();
+        } else {
+          const acknowledgedIds = getAcknowledgedIds();
+          data
+            .filter(report => report.status !== 'resolved' && report.status !== 'closed')
+            .filter(report => !acknowledgedIds.has(report.id))
+            .forEach(report => {
+              pendingAlertIdsRef.current.add(report.id);
+              toast.error(`Unacknowledged ${report.emergency_type} report`, {
+                description: `${report.severity} severity${report.address_text ? ` · ${report.address_text}` : ''}`,
+                duration: Number.POSITIVE_INFINITY,
+                id: `incident-${report.id}`,
+                action: {
+                  label: 'Acknowledge',
+                  onClick: () => acknowledgeReport(report.id),
+                },
+              });
+            });
+          if (pendingAlertIdsRef.current.size > 0) startAlarm();
         }
         seenReportIdsRef.current = currentIds;
       } catch (error) {
@@ -153,10 +198,10 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
       pendingAlertIdsRef.current.clear();
       stopAlarm();
     };
-  }, [acknowledgeReport, isStaff, startAlarm, stopAlarm]);
+  }, [acknowledgeReport, getAcknowledgedIds, isStaff, startAlarm, stopAlarm]);
 
   return (
-    <IncidentAlertContext.Provider value={{ soundEnabled, enableSound }}>
+    <IncidentAlertContext.Provider value={{ soundEnabled, enableSound, acknowledgeReport }}>
       {children}
     </IncidentAlertContext.Provider>
   );

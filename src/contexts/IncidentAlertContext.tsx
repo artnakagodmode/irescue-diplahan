@@ -9,6 +9,8 @@ interface IncidentAlertContextValue {
   acknowledgeReport: (reportId: string) => void;
 }
 
+const ALARM_AUDIO_URL = '/alarm-siren.mp3?v=cd81139';
+
 const IncidentAlertContext = createContext<IncidentAlertContextValue | null>(null);
 
 export function IncidentAlertProvider({ children }: { children: React.ReactNode }) {
@@ -110,7 +112,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
     if (soundEnabledRef.current) return;
 
     try {
-      const alarmAudio = alarmAudioRef.current ?? new Audio('/alarm-siren.mp3');
+      const alarmAudio = alarmAudioRef.current ?? new Audio(ALARM_AUDIO_URL);
       alarmAudio.preload = 'auto';
       alarmAudioRef.current = alarmAudio;
       alarmAudio.loop = false;
@@ -135,7 +137,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
       return;
     }
 
-    const alarmAudio = alarmAudioRef.current ?? new Audio('/alarm-siren.mp3');
+    const alarmAudio = alarmAudioRef.current ?? new Audio(ALARM_AUDIO_URL);
     alarmAudio.preload = 'auto';
     alarmAudioRef.current = alarmAudio;
     soundEnabledRef.current = true;

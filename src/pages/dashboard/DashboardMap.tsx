@@ -89,7 +89,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const seenReportIdsRef = useRef<Set<string> | null>(null);
   const pulsingReportsRef = useRef<Map<string, number>>(new Map());
   const [pulsingReportIds, setPulsingReportIds] = useState<Set<string>>(new Set());
-  const [dismissedPingIds, setDismissedPingIds] = useState<Set<string>>(new Set());
   const canAssignResponders = profile?.role === 'supervisor' || profile?.role === 'admin';
 
   const loadData = useCallback(async () => {
@@ -120,7 +119,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .filter(report => report.status === 'open' || report.status === 'in_progress')
         .map(report => report.id),
     );
-    setDismissedPingIds(dismissed => new Set([...dismissed].filter(id => !activeReportIds.has(id))));
     const currentIds = new Set(rRes.data.map(report => report.id));
     if (seenReportIdsRef.current) {
       const newReports = rRes.data.filter(report => !seenReportIdsRef.current?.has(report.id));
@@ -212,25 +210,22 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     if (!reportLayer) return;
     reportLayer.clearLayers();
     reports.forEach(r => {
-      if (r.status === 'closed' || dismissedPingIds.has(r.id)) return;
+      if (r.status !== 'open' && r.status !== 'in_progress') return;
       if (r.latitude === null || r.longitude === null) return;
-      const hasActiveLocation = r.status === 'open' || r.status === 'in_progress';
-      if (hasActiveLocation) {
-        L.circleMarker([r.latitude, r.longitude], {
-          radius: 12,
-          color: '#dc2626',
-          weight: 2,
-          fillColor: '#ef4444',
-          fillOpacity: 0.65,
-          className: 'incident-location-pulse',
-          interactive: false,
-        }).addTo(reportLayer);
-      }
-      const marker = L.marker([r.latitude, r.longitude], {
+      L.circleMarker([r.latitude, r.longitude], {
+        radius: 12,
+        color: '#dc2626',
+        weight: 2,
+        fillColor: '#ef4444',
+        fillOpacity: 0.65,
+        className: 'incident-location-pulse',
+        interactive: false,
+      }).addTo(reportLayer);
+      L.marker([r.latitude, r.longitude], {
         icon: markerIcon(
           '#c62828',
           '<path d="M12 8v4m0 4h.01"/><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0Z"/>',
-          hasActiveLocation || pulsingReportIds.has(r.id),
+          pulsingReportIds.has(r.id),
         ),
         interactive: true,
         keyboard: true,
@@ -262,7 +257,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .bindTooltip(c.name, { direction: 'top' })
         .addTo(reportLayer);
     });
-  }, [reports, centers, devices, pulsingReportIds, dismissedPingIds, canAssignResponders, startRouteDrawing]);
+  }, [reports, centers, devices, pulsingReportIds, canAssignResponders, startRouteDrawing]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -355,19 +350,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     }
     mapRef.current?.setView([selected.latitude, selected.longitude], 16);
     setDispatchOpen(true);
-  };
-
-  const dismissSelectedPing = () => {
-    if (!selected) return;
-    pulsingReportsRef.current.delete(selected.id);
-    setPulsingReportIds(ids => {
-      const next = new Set(ids);
-      next.delete(selected.id);
-      return next;
-    });
-    setDismissedPingIds(ids => new Set(ids).add(selected.id));
-    setSelected(null);
-    toast.success('Resolved incident location dismissed from the map.');
   };
 
   const handleAssignResponder = async () => {
@@ -496,19 +478,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
               </div>
             </div>
             <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
-              {(selected.status === 'resolved' || selected.status === 'closed')
-                && selected.latitude !== null
-                && selected.longitude !== null
-                && !dismissedPingIds.has(selected.id) && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 w-full border-red-200 bg-white text-xs text-red-800 hover:bg-red-50 hover:text-red-900"
-                    onClick={dismissSelectedPing}
-                  >
-                    <X className="mr-1.5 h-3.5 w-3.5" />Dismiss resolved location ping
-                  </Button>
-                )}
               {selected.latitude !== null && selected.longitude !== null && (
                 <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={pingSelectedLocation}>
                   <LocateFixed className="mr-1.5 h-3.5 w-3.5" />Ping location

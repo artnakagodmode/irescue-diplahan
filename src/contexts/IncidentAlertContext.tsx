@@ -9,6 +9,8 @@ interface IncidentAlertContextValue {
   acknowledgeReport: (reportId: string) => void;
 }
 
+const ALARM_AUDIO_URL = '/alarm-siren.mp3?v=cd81139';
+
 const IncidentAlertContext = createContext<IncidentAlertContextValue | null>(null);
 
 export function IncidentAlertProvider({ children }: { children: React.ReactNode }) {
@@ -19,6 +21,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
   const seenReportIdsRef = useRef<Set<string> | null>(null);
   const pendingAlertIdsRef = useRef<Set<string>>(new Set());
   const alarmTimerRef = useRef<number | null>(null);
+  const pendingAudioUnlockRef = useRef<EventListener | null>(null);
   const pollingRef = useRef(false);
   const lastPollErrorRef = useRef<string | null>(null);
   const isStaff = profile?.role === 'ldrrmo_staff' || profile?.role === 'supervisor' || profile?.role === 'admin';
@@ -45,6 +48,14 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
     }
   }, []);
 
+  const removePendingAudioUnlock = useCallback(() => {
+    const handler = pendingAudioUnlockRef.current;
+    if (!handler) return;
+    document.removeEventListener('pointerdown', handler);
+    document.removeEventListener('keydown', handler);
+    pendingAudioUnlockRef.current = null;
+  }, []);
+
   const startAlarm = useCallback(() => {
     const alarmAudio = alarmAudioRef.current;
     if (!soundEnabledRef.current || !alarmAudio || alarmTimerRef.current !== null) return;
@@ -53,6 +64,25 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
     alarmAudio.loop = true;
     alarmAudio.currentTime = 0;
     void alarmAudio.play().catch((error) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        if (pendingAudioUnlockRef.current) return;
+        toast.info('Your browser blocked automatic sound. Click or tap anywhere once to enable incident alerts.', {
+          id: 'incident-sound-permission',
+        });
+        const retryAfterInteraction: EventListener = () => {
+          removePendingAudioUnlock();
+          if (!soundEnabledRef.current || pendingAlertIdsRef.current.size === 0) return;
+          void alarmAudio.play().catch((retryError) => {
+            toast.error('Unable to play the incident sound', {
+              description: retryError instanceof Error ? retryError.message : String(retryError),
+            });
+          });
+        };
+        pendingAudioUnlockRef.current = retryAfterInteraction;
+        document.addEventListener('pointerdown', retryAfterInteraction);
+        document.addEventListener('keydown', retryAfterInteraction);
+        return;
+      }
       toast.error('Unable to play the incident sound', {
         description: error instanceof Error ? error.message : String(error),
       });
@@ -63,7 +93,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
         return;
       }
     }, 1000);
-  }, [stopAlarm]);
+  }, [removePendingAudioUnlock, stopAlarm]);
 
   const acknowledgeReport = useCallback((reportId: string) => {
     pendingAlertIdsRef.current.delete(reportId);
@@ -82,7 +112,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
     if (soundEnabledRef.current) return;
 
     try {
-      const alarmAudio = alarmAudioRef.current ?? new Audio('/alarm-siren.mp3');
+      const alarmAudio = alarmAudioRef.current ?? new Audio(ALARM_AUDIO_URL);
       alarmAudio.preload = 'auto';
       alarmAudioRef.current = alarmAudio;
       alarmAudio.loop = false;
@@ -97,6 +127,22 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
       });
     }
   }, [startAlarm]);
+
+  useEffect(() => {
+    if (!isStaff) {
+      soundEnabledRef.current = false;
+      setSoundEnabled(false);
+      removePendingAudioUnlock();
+      stopAlarm();
+      return;
+    }
+
+    const alarmAudio = alarmAudioRef.current ?? new Audio(ALARM_AUDIO_URL);
+    alarmAudio.preload = 'auto';
+    alarmAudioRef.current = alarmAudio;
+    soundEnabledRef.current = true;
+    setSoundEnabled(true);
+  }, [isStaff, removePendingAudioUnlock, stopAlarm]);
 
   useEffect(() => {
     if (!isStaff) {
@@ -178,9 +224,10 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
       seenReportIdsRef.current = null;
       pendingAlertIdsRef.current.forEach(reportId => toast.dismiss(`incident-${reportId}`));
       pendingAlertIdsRef.current.clear();
+      removePendingAudioUnlock();
       stopAlarm();
     };
-  }, [acknowledgeReport, getAcknowledgedIds, isStaff, startAlarm, stopAlarm]);
+  }, [acknowledgeReport, getAcknowledgedIds, isStaff, removePendingAudioUnlock, startAlarm, stopAlarm]);
 
   return (
     <IncidentAlertContext.Provider value={{ soundEnabled, enableSound, acknowledgeReport }}>

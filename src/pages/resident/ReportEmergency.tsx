@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { submitReport } from '@/lib/api';
 import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
-import { DIPLAHAN_BOUNDS, diplomahanBoundaries } from '@/data/diplahan-boundary';
+import { DIPLAHAN_BOUNDS } from '@/data/diplahan-boundary';
+import { findApproximateBarangayLocation, isWithinDiplahan } from '@/lib/geocoding';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -58,20 +59,6 @@ interface PhotonResponse {
       coordinates?: [number, number];
     };
   }[];
-}
-
-function isWithinDiplahan(latitude: number, longitude: number) {
-  const ring = diplomahanBoundaries.features[0].geometry.coordinates[0];
-  let inside = false;
-  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index, index += 1) {
-    const [currentLongitude, currentLatitude] = ring[index];
-    const [previousLongitude, previousLatitude] = ring[previous];
-    const crossesLatitude = (currentLatitude > latitude) !== (previousLatitude > latitude);
-    const crossingLongitude = ((previousLongitude - currentLongitude) * (latitude - currentLatitude))
-      / (previousLatitude - currentLatitude) + currentLongitude;
-    if (crossesLatitude && longitude < crossingLongitude) inside = !inside;
-  }
-  return inside;
 }
 
 export default function ReportEmergency() {
@@ -163,21 +150,14 @@ export default function ReportEmergency() {
       streetQuery.searchParams.set('limit', '50');
       streetQuery.searchParams.set('lang', 'en');
 
-      const barangayQuery = new URL('https://photon.komoot.io/api/');
-      barangayQuery.searchParams.set('q', `${barangay} Diplahan Zamboanga Sibugay`);
-      barangayQuery.searchParams.set('bbox', bbox);
-      barangayQuery.searchParams.set('limit', '20');
-      barangayQuery.searchParams.set('lang', 'en');
-
       const [streetResult, barangayResult] = await Promise.allSettled([
         fetch(streetQuery, { signal: controller.signal }),
-        fetch(barangayQuery, { signal: controller.signal }),
+        findApproximateBarangayLocation(barangay, controller.signal),
       ]);
 
+      if (controller.signal.aborted) return;
       const streetResponse = streetResult.status === 'fulfilled' ? streetResult.value : null;
-      const barangayResponse = barangayResult.status === 'fulfilled' ? barangayResult.value : null;
       const streetData = streetResponse?.ok ? (await streetResponse.json()) as PhotonResponse : null;
-      const barangayData = barangayResponse?.ok ? (await barangayResponse.json()) as PhotonResponse : null;
 
       const choices = (streetData?.features ?? []).flatMap(feature => {
         const properties = feature.properties;
@@ -205,18 +185,18 @@ export default function ReportEmergency() {
         setStreetError('OpenStreetMap has no named streets mapped for this barangay yet.');
       }
 
-      const barangayFeature = (barangayData?.features ?? []).find(feature => {
-        const properties = feature.properties;
-        const coordinates = feature.geometry?.coordinates;
-        if (properties?.countrycode !== 'PH' || !coordinates) return false;
-        const [longitude, latitude] = coordinates;
-        if (!isWithinDiplahan(latitude, longitude)) return false;
-        return [properties.name, properties.locality, properties.district]
-          .some(value => value?.trim().toLocaleLowerCase().includes(normalizedBarangay));
-      });
-      if (barangayFeature?.geometry?.coordinates) {
-        const [longitude, latitude] = barangayFeature.geometry.coordinates;
-        setCoords({ lat: latitude, lng: longitude, accuracy: 0 });
+      if (barangayResult.status === 'rejected') {
+        if (barangayResult.reason instanceof DOMException && barangayResult.reason.name === 'AbortError') return;
+        const message = barangayResult.reason instanceof Error
+          ? barangayResult.reason.message
+          : 'Could not load mapped location.';
+        setStreetError(`${message} An approximate location could not be verified.`);
+      } else if (barangayResult.value) {
+        setCoords({
+          lat: barangayResult.value.latitude,
+          lng: barangayResult.value.longitude,
+          accuracy: 0,
+        });
         setLocationSource('barangay');
       } else {
         setStreetError('Could not verify an approximate barangay location for this selection.');

@@ -2,12 +2,17 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getActiveReports, getEvacuationCenters, getSafeRoutes } from '@/lib/api';
+import { findApproximateBarangayLocation } from '@/lib/geocoding';
+import { calculateRoadRoute, formatRouteDistance } from '@/lib/localRouting';
+import type { RoadRoute, RoadRouteUnavailableReason } from '@/lib/localRouting';
 import { diplomahanBoundaries, DIPLAHAN_BOUNDS, DIPLAHAN_CENTER } from '@/data/diplahan-boundary';
+import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
 import type { EmergencyReport, EvacuationCenter, SafeRoute } from '@/types/index';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { AlertTriangle, Shield, Loader2, RefreshCw, LocateFixed } from 'lucide-react';
+import { AlertTriangle, Shield, RefreshCw, LocateFixed, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 
 // Fix Leaflet default icon
@@ -21,6 +26,7 @@ L.Icon.Default.mergeOptions({
 const SEVERITY_COLORS: Record<string, string> = {
   low: '#22c55e', moderate: '#eab308', high: '#f97316', critical: '#ef4444',
 };
+const ARRIVAL_RADIUS_METERS = 50;
 
 function makeMarker(color: string) {
   return L.divIcon({
@@ -30,6 +36,18 @@ function makeMarker(color: string) {
     iconAnchor: [7, 7],
   });
 }
+
+function getRouteUnavailableMessage(reason: RoadRouteUnavailableReason): string {
+  switch (reason) {
+    case 'start-outside-coverage':
+      return 'Your current location is outside the downloaded road coverage. Offline routes are limited to mapped roads around Diplahan.';
+    case 'destination-outside-coverage':
+      return 'No mapped road is close enough to this destination. Pin it closer to a mapped road.';
+    case 'disconnected':
+      return 'The nearby roads are not connected in the downloaded map. Try pinning closer to a main road.';
+  }
+}
+
 const shelterIcon = L.divIcon({
   html: `<div style="background:#00bcd4;width:16px;height:16px;border-radius:3px;border:2px solid #fff;display:flex;align-items:center;justify-content:center">🏥</div>`,
   className: '',
@@ -49,31 +67,58 @@ export default function ResidentMap() {
   const markersRef = useRef<L.LayerGroup | null>(null);
   const locationLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const destinationLayerRef = useRef<L.LayerGroup | null>(null);
   const boundaryRef = useRef<L.GeoJSON | null>(null);
   const locationWatchRef = useRef<number | null>(null);
+  const hasArrivedRef = useRef(false);
+  const barangayLookupRef = useRef<AbortController | null>(null);
+  const routePlanRef = useRef<RoadRoute | null>(null);
   const [reports, setReports] = useState<EmergencyReport[]>([]);
   const [centers, setCenters] = useState<EvacuationCenter[]>([]);
   const [safeRoutes, setSafeRoutes] = useState<SafeRoute[]>([]);
   const [myPos, setMyPos] = useState<[number, number] | null>(null);
   const [myAccuracy, setMyAccuracy] = useState<number | null>(null);
   const [tracking, setTracking] = useState(false);
+  const [selectedBarangay, setSelectedBarangay] = useState('');
+  const [destination, setDestination] = useState<{
+    name: string;
+    coordinates: [number, number];
+    source: 'approximate' | 'manual';
+  } | null>(null);
+  const [pinningDestination, setPinningDestination] = useState(false);
+  const [destinationLoading, setDestinationLoading] = useState(false);
+  const [roadRoute, setRoadRoute] = useState<RoadRoute | null>(null);
+  const [routeUnavailableReason, setRouteUnavailableReason] = useState<RoadRouteUnavailableReason | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
-    const [reports, cRes, routes] = await Promise.all([
-      getActiveReports(),
-      getEvacuationCenters(),
-      getSafeRoutes(),
-    ]);
-    setReports(reports);
-    setCenters(cRes);
-    setSafeRoutes(routes);
-    setLoading(false);
+    try {
+      const [reports, cRes, routes] = await Promise.all([
+        getActiveReports(),
+        getEvacuationCenters(),
+        getSafeRoutes(),
+      ]);
+      setReports(reports);
+      setCenters(cRes);
+      setSafeRoutes(routes);
+    } catch (error) {
+      toast.error('Unable to load resident map data', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => () => {
+    const lookup = barangayLookupRef.current;
+    barangayLookupRef.current = null;
+    lookup?.abort();
+  }, []);
 
   // Init map
   useEffect(() => {
@@ -90,6 +135,7 @@ export default function ResidentMap() {
     markersRef.current = L.layerGroup().addTo(mapRef.current);
     locationLayerRef.current = L.layerGroup().addTo(mapRef.current);
     routeLayerRef.current = L.layerGroup().addTo(mapRef.current);
+    destinationLayerRef.current = L.layerGroup().addTo(mapRef.current);
 
     // Draw the published municipal outline without implying estimated barangay lines are surveyed.
     boundaryRef.current = L.geoJSON(diplomahanBoundaries as never, {
@@ -121,42 +167,204 @@ export default function ResidentMap() {
     };
   }, []);
 
-  const toggleTracking = () => {
-    if (tracking) {
-      if (locationWatchRef.current !== null) navigator.geolocation.clearWatch(locationWatchRef.current);
-      locationWatchRef.current = null;
-      setTracking(false);
-      toast.info('Location tracking stopped');
-      return;
-    }
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pinningDestination) return;
+
+    const pinDestination = (event: L.LeafletMouseEvent) => {
+      if (!selectedBarangay) {
+        toast.error('Choose a barangay before pinning a destination.');
+        return;
+      }
+      hasArrivedRef.current = false;
+      routePlanRef.current = null;
+      setRoadRoute(null);
+      setRouteUnavailableReason(null);
+      setDestination({
+        name: selectedBarangay,
+        coordinates: [event.latlng.lat, event.latlng.lng],
+        source: 'manual',
+      });
+      setPinningDestination(false);
+      toast.success(`Destination pinned in ${selectedBarangay}.`);
+    };
+
+    map.getContainer().style.cursor = 'crosshair';
+    map.on('click', pinDestination);
+    return () => {
+      map.off('click', pinDestination);
+      map.getContainer().style.cursor = '';
+    };
+  }, [pinningDestination, selectedBarangay]);
+
+  const startLocationTracking = useCallback(() => {
+    if (locationWatchRef.current !== null) return;
     if (!navigator.geolocation) {
       toast.error('Location tracking is not supported by this browser.');
       return;
     }
-    setTracking(true);
-    locationWatchRef.current = navigator.geolocation.watchPosition(
-      position => {
-        setMyPos([position.coords.latitude, position.coords.longitude]);
-        setMyAccuracy(position.coords.accuracy);
-      },
-      error => {
-        locationWatchRef.current = null;
-        setTracking(false);
-        const message = error.code === error.PERMISSION_DENIED
-          ? 'Allow location access in your browser settings to track your position.'
-          : error.code === error.POSITION_UNAVAILABLE
-            ? 'Your device could not determine its location.'
-            : 'Location request timed out. Try again where GPS reception is better.';
-        toast.error(message);
-      },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
-    );
+    try {
+      locationWatchRef.current = navigator.geolocation.watchPosition(
+        position => {
+          setMyPos([position.coords.latitude, position.coords.longitude]);
+          setMyAccuracy(position.coords.accuracy);
+        },
+        error => {
+          locationWatchRef.current = null;
+          setTracking(false);
+          const message = error.code === error.PERMISSION_DENIED
+            ? 'Allow location access in your browser settings to track your position.'
+            : error.code === error.POSITION_UNAVAILABLE
+              ? 'Your device could not determine its location.'
+              : 'Location request timed out. Try again where GPS reception is better.';
+          toast.error(message);
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
+      );
+      setTracking(true);
+    } catch (error) {
+      toast.error('Unable to start location tracking', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }, []);
+
+  const toggleTracking = () => {
+    if (!tracking) {
+      startLocationTracking();
+      return;
+    }
+    if (locationWatchRef.current !== null) navigator.geolocation.clearWatch(locationWatchRef.current);
+    locationWatchRef.current = null;
+    setTracking(false);
+    toast.info('Location tracking stopped');
   };
 
   const centerOnMyLocation = () => {
     if (myPos) mapRef.current?.setView(myPos, 16);
     else toast.info('Start location tracking to find your position.');
   };
+
+  const chooseDestinationBarangay = useCallback((name: string) => {
+    barangayLookupRef.current?.abort();
+    barangayLookupRef.current = null;
+    routePlanRef.current = null;
+    setRoadRoute(null);
+    setRouteUnavailableReason(null);
+    setSelectedBarangay(name);
+    setDestination(null);
+    setPinningDestination(false);
+    hasArrivedRef.current = false;
+    if (!name) {
+      setDestinationLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    barangayLookupRef.current = controller;
+    setDestinationLoading(true);
+    void findApproximateBarangayLocation(name, controller.signal)
+      .then(location => {
+        if (controller.signal.aborted) return;
+        if (!location) {
+          toast.error(`Could not find an approximate location for ${name}. You can pin the destination manually.`);
+          return;
+        }
+
+        const coordinates: [number, number] = [location.latitude, location.longitude];
+        setDestination({ name, coordinates, source: 'approximate' });
+        const map = mapRef.current;
+        if (map) {
+          if (myPos) map.fitBounds([myPos, coordinates], { padding: [48, 48], maxZoom: 15 });
+          else map.setView(coordinates, 15);
+        }
+        if (locationWatchRef.current === null) {
+          toast.info(`Approximate destination set for ${name}. Allow location access to show your route.`);
+          startLocationTracking();
+        } else {
+          toast.success(`Approximate destination set for ${name}.`);
+        }
+      })
+      .catch(error => {
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
+        toast.error('Unable to find barangay location', {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => {
+        if (barangayLookupRef.current === controller) {
+          barangayLookupRef.current = null;
+          setDestinationLoading(false);
+        }
+      });
+  }, [myPos, startLocationTracking]);
+
+  useEffect(() => {
+    if (!destination || !myPos) {
+      routePlanRef.current = null;
+      setRoadRoute(null);
+      setRouteUnavailableReason(null);
+      return;
+    }
+
+    const result = calculateRoadRoute(myPos, destination.coordinates);
+    if (!result.route) {
+      routePlanRef.current = null;
+      setRoadRoute(null);
+      setRouteUnavailableReason(result.unavailableReason);
+      return;
+    }
+    const nextRoute = result.route;
+
+    const previousRoute = routePlanRef.current;
+    if (
+      previousRoute?.startNodeId === nextRoute.startNodeId
+      && previousRoute.destinationNodeId === nextRoute.destinationNodeId
+    ) return;
+
+    if (
+      tracking
+      && previousRoute
+      && previousRoute.destinationNodeId === nextRoute.destinationNodeId
+      && !previousRoute.nodeIds.includes(nextRoute.startNodeId)
+    ) {
+      toast.info('You left the planned road route. Updating directions.');
+    }
+
+    routePlanRef.current = nextRoute;
+    setRoadRoute(nextRoute);
+    setRouteUnavailableReason(null);
+  }, [destination, myPos, tracking]);
+
+  useEffect(() => {
+    const destinationLayer = destinationLayerRef.current;
+    if (!destinationLayer) return;
+    destinationLayer.clearLayers();
+    if (!destination) return;
+
+    if (myPos && roadRoute) {
+      L.polyline([myPos, ...roadRoute.points, destination.coordinates], {
+        color: '#2563eb',
+        weight: 5,
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(destinationLayer);
+    }
+
+    L.marker(destination.coordinates, { icon: makeMarker('#2563eb') })
+      .bindTooltip(`Destination: ${destination.name}`, { permanent: true, direction: 'top' })
+      .addTo(destinationLayer);
+  }, [destination, myPos, roadRoute]);
+
+  useEffect(() => {
+    if (!tracking || !myPos || !destination || hasArrivedRef.current) return;
+    const distance = L.latLng(myPos).distanceTo(L.latLng(destination.coordinates));
+    if (distance > ARRIVAL_RADIUS_METERS) return;
+
+    hasArrivedRef.current = true;
+    toast.success(`You have reached barangay ${destination.name}!`);
+  }, [destination, myPos, tracking]);
 
   // Update markers
   useEffect(() => {
@@ -275,13 +483,115 @@ export default function ResidentMap() {
         </div>
       </div>
 
-      {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/60 backdrop-blur-sm">
-          <Loader2 className="h-6 w-6 animate-spin text-primary" />
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2">
+        <Select
+          value={selectedBarangay}
+          onValueChange={chooseDestinationBarangay}
+        >
+          <SelectTrigger className="h-8 w-[170px] text-xs" aria-label="Choose destination barangay">
+            <SelectValue placeholder="Choose barangay" />
+          </SelectTrigger>
+          <SelectContent position="item-aligned" className="z-[2000]">
+            {DIPLAHAN_BARANGAYS.map(barangay => (
+              <SelectItem key={barangay} value={barangay}>{barangay}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          variant={pinningDestination ? 'default' : 'outline'}
+          size="sm"
+          className="h-8 gap-1.5 px-2 text-xs"
+          disabled={!selectedBarangay || destinationLoading}
+          onClick={() => setPinningDestination(active => !active)}
+        >
+          <MapPin className="h-3.5 w-3.5" />
+          {destinationLoading
+            ? 'Finding location…'
+            : pinningDestination
+              ? 'Tap map to pin'
+              : destination
+                ? 'Adjust destination pin'
+                : 'Pin destination manually'}
+        </Button>
+        {destination && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 text-xs"
+            onClick={() => {
+              routePlanRef.current = null;
+              setRoadRoute(null);
+              setRouteUnavailableReason(null);
+              setDestination(null);
+              setPinningDestination(false);
+              hasArrivedRef.current = false;
+            }}
+          >
+            Clear
+          </Button>
+        )}
+        <p className="basis-full text-[11px] text-muted-foreground sm:basis-auto">
+          {destinationLoading
+            ? `Finding an approximate map location for ${selectedBarangay}…`
+            : destination && !myPos
+              ? tracking
+                ? `Waiting for your GPS location to calculate an offline road route to ${destination.name}…`
+                : `Destination set for ${destination.name}. Allow location access or press Track my location to calculate a road route.`
+              : destination
+                  ? routeUnavailableReason
+                    ? `${getRouteUnavailableMessage(routeUnavailableReason)} Arrival alerts are within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin, not the barangay boundary.`
+                  : roadRoute
+                    ? `Offline road route to ${destination.name} · ${formatRouteDistance(roadRoute.distanceMeters)}. GPS stays on this device; arrival is within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin.`
+                    : `Calculating an offline road route to ${destination.name}…`
+              : selectedBarangay
+                ? `No approximate location is available for ${selectedBarangay}. Pin a destination manually, then start tracking.`
+                : 'Choose a barangay to pin its approximate location and start tracking for offline road directions.'}
+        </p>
+      </div>
 
       <div ref={mapDivRef} className="flex-1 min-h-0 w-full" />
+      {destination && (
+        <div className="absolute bottom-8 left-3 z-[1000] max-h-[40vh] w-[min(26rem,calc(100%-1.5rem))] overflow-y-auto rounded border border-border bg-white/95 p-3 text-foreground shadow-lg">
+          {roadRoute ? (
+            <>
+              <p className="text-xs font-semibold">
+                Road route · {formatRouteDistance(roadRoute.distanceMeters)}
+              </p>
+              <p className="mt-1 text-sm font-medium">{roadRoute.instructions[0]}</p>
+              {roadRoute.instructions.length > 1 && (
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer font-medium">Turn-by-turn directions</summary>
+                  <ol className="mt-2 list-inside list-decimal space-y-1">
+                    {roadRoute.instructions.map((instruction, index) => (
+                      <li key={`${index}-${instruction}`}>{instruction}</li>
+                    ))}
+                    <li>You have reached barangay {destination.name}.</li>
+                  </ol>
+                </details>
+              )}
+              <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+                Approximate directions from available OpenStreetMap data. Verify road access and conditions before travel.
+              </p>
+            </>
+          ) : (
+            <p className="text-xs">
+              {routeUnavailableReason
+                ? getRouteUnavailableMessage(routeUnavailableReason)
+                : myPos
+                  ? 'Calculating your offline road route…'
+                  : 'Allow location access to calculate your offline road route.'}
+            </p>
+          )}
+          <a
+            className="mt-2 inline-block text-[10px] text-muted-foreground underline"
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noreferrer"
+          >
+            © OpenStreetMap contributors · road data under ODbL
+          </a>
+        </div>
+      )}
       {safeRoutes.length > 0 && (
         <div className="absolute left-3 top-[4.5rem] z-[1000] max-w-[min(22rem,calc(100%-1.5rem))] rounded border border-green-200 bg-white/95 p-3 text-green-950 shadow-lg">
           <p className="text-xs font-semibold">Published landslide detour{safeRoutes.length === 1 ? '' : 's'} ({safeRoutes.length})</p>

@@ -1,16 +1,16 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { AlertTriangle, Bell, Radio, Send, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
 import { toast } from 'sonner';
-import { dispatchNotification } from '@/lib/api';
+import { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Radio, Send, AlertTriangle, Bell, Users } from 'lucide-react';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { dispatchNotification } from '@/lib/api';
 
 const schema = z.object({
   title: z.string().min(3, 'Title required'),
@@ -33,6 +33,7 @@ export default function BroadcastPage() {
     resolver: zodResolver(schema),
     defaultValues: { channel: 'in_app', target_role: 'all' },
   });
+  const selectedChannel = form.watch('channel');
 
   const applyTemplate = (t: typeof QUICK_TEMPLATES[0]) => {
     form.setValue('title', t.title);
@@ -50,10 +51,18 @@ export default function BroadcastPage() {
     setSending(false);
     if (error) { toast.error(error.message); return; }
     if (data?.status === 'failed') {
-      toast.warning('Notification saved, but this delivery channel is not configured. Only in-app delivery is available.');
+      toast.warning(data.error_message ?? 'The notification could not be delivered.');
       return;
     }
-    toast.success('Notification broadcast sent');
+    if (values.channel === 'sms') {
+      if (data?.error_message) {
+        toast.warning(`SMS broadcast queued. ${data.error_message}`);
+      } else {
+        toast.success('SMS broadcast queued for the registered GSM gateway.');
+      }
+    } else {
+      toast.success('Notification broadcast sent');
+    }
     form.reset({ channel: 'in_app', target_role: 'all', title: '', body: '' });
   };
 
@@ -144,6 +153,11 @@ export default function BroadcastPage() {
                   </FormItem>
                 )} />
               </div>
+              {selectedChannel === 'sms' && (
+                <p className="text-xs text-muted-foreground">
+                  SMS is queued for the registered SIM7600 gateway. Recipients need a valid Philippine mobile number and should have agreed to receive alerts; the ESP32 gateway must be online.
+                </p>
+              )}
               <Button type="submit" className="w-full" disabled={sending}>
                 {sending
                   ? <div className="h-4 w-4 rounded-full border-2 border-primary-foreground border-t-transparent animate-spin" />

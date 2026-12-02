@@ -7,7 +7,7 @@ The migration files define the target schema and application adapter. **They do 
 ## 1. Create and configure Supabase
 
 1. Create a Supabase Free project. From **Project Settings → API**, copy the Project URL and the public anon key. Never put the service-role key in the frontend, `.env`, GitHub, or Render.
-2. In the new project's **SQL Editor**, run [`supabase/migrations/20261116000000_initial_schema.sql`](./supabase/migrations/20261116000000_initial_schema.sql) once. It creates the 15 application tables, constraints, indexes, triggers, RPCs, RLS policies, and a private `report-photos` bucket. This is for a fresh project; it is not an idempotent upgrade script for an existing schema.
+2. In the new project's **SQL Editor**, run [`supabase/migrations/20261116000000_initial_schema.sql`](./supabase/migrations/20261116000000_initial_schema.sql) once. It creates the initial application tables, constraints, indexes, triggers, RPCs, RLS policies, and a private `report-photos` bucket. Then run [`supabase/migrations/20261202000000_sms_outbox.sql`](./supabase/migrations/20261202000000_sms_outbox.sql) and [`supabase/migrations/20261202010000_add_distance_sensor_type.sql`](./supabase/migrations/20261202010000_add_distance_sensor_type.sql) in order. These are for a fresh project in timestamp order; they are not idempotent upgrade scripts for an existing schema.
 3. Install the Supabase CLI, authenticate, link the project, and deploy the Edge Function:
 
    ```sh
@@ -143,7 +143,7 @@ Before public use, test with actual Supabase accounts and data:
 Features that require attention or another service:
 
 - Browser GPS requires device permission. Address lookup (Photon) and map tiles (OpenStreetMap/Esri) use external providers and depend on their availability and terms.
-- Flood readings require actual registered hardware or a trusted gateway; no readings are generated automatically except from an explicit device submission. Protect device tokens.
-- In-app notifications are stored and shown in the app. SMS, email, and push delivery are not configured and cannot be claimed as sent.
+- Flood and distance readings require actual registered hardware or a trusted gateway; the ESP32/SIM7600 starter sketch posts raw ultrasonic distance readings every 15 seconds. Protect device tokens.
+- In-app notifications are stored and shown in the app. SMS broadcasts can be queued for a registered GSM gateway; configure and flash the provided ESP32 sketch to poll the queue and send/acknowledge texts through the SIM7600 before SMS delivery is operational. See the [SIM7600 SMS gateway guide](./docs/sim7600-sms-gateway.md). Email and push delivery are not configured.
 - The existing offline queue hook is not wired into the report submission flow; offline emergency submissions are not currently guaranteed.
 - Live Auth, RLS, Storage, Edge Function, import, and Render deployment tests require your Supabase/Render projects and were not run here.

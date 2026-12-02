@@ -472,7 +472,7 @@ async function saveDevice(
     const fields: JsonRecord = {};
     if (body.device_code !== undefined) fields.device_code = requiredText(body.device_code, 'Device code', 48);
     if (body.name !== undefined) fields.name = requiredText(body.name, 'Sensor name', 120);
-    if (body.sensor_type !== undefined) fields.sensor_type = validEnum(body.sensor_type, ['water_level', 'rainfall', 'wind_speed', 'temperature'], 'sensor type');
+    if (body.sensor_type !== undefined) fields.sensor_type = validEnum(body.sensor_type, ['water_level', 'rainfall', 'wind_speed', 'temperature', 'distance'], 'sensor type');
     if (body.latitude !== undefined) fields.latitude = finiteNumber(body.latitude, -90, 90, 'Latitude');
     if (body.longitude !== undefined) fields.longitude = finiteNumber(body.longitude, -180, 180, 'Longitude');
     if (body.alert_threshold !== undefined) fields.alert_threshold = finiteNumber(body.alert_threshold, -1_000_000, 1_000_000, 'Threshold');
@@ -500,8 +500,9 @@ async function saveDevice(
   }
 
   const name = requiredText(body.name, 'Sensor name', 120)!;
-  const sensorType = validEnum(body.sensor_type, ['water_level', 'rainfall', 'wind_speed', 'temperature'], 'sensor type');
-  const defaults: Record<string, string> = { water_level: 'm', rainfall: 'mm', wind_speed: 'm/s', temperature: '°C' };
+  const sensorType = validEnum(body.sensor_type, ['water_level', 'rainfall', 'wind_speed', 'temperature', 'distance'], 'sensor type');
+  const defaults: Record<string, string> = { water_level: 'm', rainfall: 'mm', wind_speed: 'm/s', temperature: '°C', distance: 'cm' };
+  const defaultThreshold = sensorType === 'distance' ? 401 : 5;
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
   const token = Array.from(tokenBytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -514,7 +515,7 @@ async function saveDevice(
     latitude: finiteNumber(body.latitude, -90, 90, 'Latitude'),
     longitude: finiteNumber(body.longitude, -180, 180, 'Longitude'),
     sensor_type: sensorType,
-    alert_threshold: finiteNumber(body.alert_threshold ?? 5, -1_000_000, 1_000_000, 'Threshold'),
+    alert_threshold: finiteNumber(body.alert_threshold ?? defaultThreshold, -1_000_000, 1_000_000, 'Threshold'),
     alert_unit: body.alert_unit === undefined ? defaults[sensorType] : requiredText(body.alert_unit, 'Alert unit', 12),
     status: validEnum(body.status ?? 'active', ['active', 'inactive', 'maintenance'], 'status'),
     device_token_hash: hash,
@@ -524,11 +525,8 @@ async function saveDevice(
   return { ...visible, device_token: token };
 }
 
-async function ingestReading(request: Request): Promise<JsonRecord> {
-  const body = await readJsonBody(request);
-  const code = requiredText(body.device_code, 'Device code', 48)!;
+async function authenticateDevice(request: Request, code: string): Promise<JsonRecord> {
   const token = request.headers.get('x-device-token') ?? '';
-  const reading = finiteNumber(body.reading ?? body.value, -1_000_000, 1_000_000, 'Reading')!;
   if (!/^[a-f0-9]{64}$/i.test(token)) throw new ApiError('A valid device token is required.', 401);
   const device = await one<JsonRecord>('iot_devices', {
     select: 'id,device_token_hash',
@@ -543,10 +541,141 @@ async function ingestReading(request: Request): Promise<JsonRecord> {
     mismatch |= (supplied.charCodeAt(index) || 0) ^ (expected.charCodeAt(index) || 0);
   }
   if (!device || mismatch !== 0) throw new ApiError('The device credentials are invalid.', 401);
+  return device;
+}
+
+async function ingestReading(request: Request): Promise<JsonRecord> {
+  const body = await readJsonBody(request);
+  const code = requiredText(body.device_code, 'Device code', 48)!;
+  const reading = finiteNumber(body.reading ?? body.value, -1_000_000, 1_000_000, 'Reading')!;
+  const device = await authenticateDevice(request, code);
   return await rpc<JsonRecord>('record_sensor_reading', {
     p_device_id: device.id,
     p_reading: reading,
   });
+}
+
+async function pollSmsOutbox(request: Request, url: URL): Promise<JsonRecord> {
+  const code = requiredText(url.searchParams.get('device_code'), 'Device code', 48)!;
+  const device = await authenticateDevice(request, code);
+  const messages = await rpc<JsonRecord[]>('claim_sms_outbox', {
+    p_device_id: device.id,
+    p_limit: 3,
+  });
+  return { messages };
+}
+
+async function acknowledgeSms(request: Request): Promise<JsonRecord> {
+  const body = await readJsonBody(request);
+  const code = requiredText(body.device_code, 'Device code', 48)!;
+  const device = await authenticateDevice(request, code);
+  const messageId = validId(body.message_id, 'message ID');
+  if (typeof body.sent !== 'boolean') throw new ApiError('A delivery result is required.');
+  const errorMessage = body.sent
+    ? null
+    : requiredText(body.error, 'Delivery error', 500, true) ?? 'The GSM modem could not send this message.';
+  const current = await one<JsonRecord>('sms_outbox', {
+    select: 'id,notification_id,attempt_count',
+    id: `eq.${messageId}`,
+    claimed_by: `eq.${device.id}`,
+    status: 'eq.sending',
+  });
+  if (!current) throw new ApiError('This SMS job is not assigned to this device.', 409);
+
+  const attempts = Number(current.attempt_count);
+  const status = body.sent ? 'sent' : attempts < 3 ? 'pending' : 'failed';
+  const updated = await update<JsonRecord>('sms_outbox', {
+    id: `eq.${messageId}`,
+    claimed_by: `eq.${device.id}`,
+    status: 'eq.sending',
+  }, {
+    status,
+    sent_at: body.sent ? new Date().toISOString() : null,
+    error_message: errorMessage,
+    claimed_by: status === 'sending' ? device.id : null,
+    claimed_at: status === 'sending' ? new Date().toISOString() : null,
+  });
+  if (!updated[0]) throw new ApiError('This SMS job changed before it could be acknowledged.', 409);
+  await rpc('refresh_sms_notification', { p_notification_id: current.notification_id });
+  return { acknowledged: true, status };
+}
+
+function normalizePhilippineMobile(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const compact = value.trim().replace(/[\s().-]/g, '');
+  if (/^\+639\d{9}$/.test(compact)) return compact;
+  if (/^639\d{9}$/.test(compact)) return `+${compact}`;
+  if (/^09\d{9}$/.test(compact)) return `+63${compact.slice(1)}`;
+  if (/^9\d{9}$/.test(compact)) return `+63${compact}`;
+  return null;
+}
+
+async function queueSmsNotification(notification: JsonRecord, targetRole: Role | null, targetUserId: string | null): Promise<JsonRecord> {
+  const audienceQuery: Record<string, string> = {
+    select: 'id,phone',
+    is_active: 'eq.true',
+    order: 'id.asc',
+    limit: '500',
+  };
+  if (targetRole) audienceQuery.role = `eq.${targetRole}`;
+  if (targetUserId) audienceQuery.id = `eq.${targetUserId}`;
+  const recipients: JsonRecord[] = [];
+  try {
+    for (let offset = 0; ; offset += 500) {
+      const page = await rows<JsonRecord>('profiles', { ...audienceQuery, offset: String(offset) });
+      recipients.push(...page);
+      if (page.length < 500) break;
+    }
+  } catch (error) {
+    await update('notifications', { id: `eq.${notification.id}` }, {
+      status: 'failed',
+      error_message: 'The SMS recipient list could not be loaded. Please try again.',
+    });
+    throw error;
+  }
+  const body = `${String(notification.title)}: ${String(notification.body)}`;
+  const jobs = recipients.flatMap(recipient => {
+    const phone = normalizePhilippineMobile(recipient.phone);
+    if (!phone) return [];
+    return [{
+      notification_id: notification.id,
+      target_user_id: recipient.id,
+      phone_number: phone,
+      message: body,
+    }];
+  });
+  const skippedCount = recipients.length - jobs.length;
+  if (jobs.length === 0) {
+    const failed = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
+      status: 'failed',
+      error_message: 'No active recipients with valid Philippine mobile numbers were found.',
+    });
+    if (!failed[0]) throw new Error('The SMS notification could not be updated.');
+    return failed[0];
+  }
+
+  if (skippedCount > 0) {
+    await update('notifications', { id: `eq.${notification.id}` }, {
+      error_message: `${skippedCount} recipient(s) were skipped because their phone number was not a valid Philippine mobile number.`,
+    });
+  }
+
+  try {
+    await supabaseRequest<null>('rest/v1/sms_outbox', {
+      method: 'POST',
+      body: jobs,
+      prefer: 'return=minimal',
+    });
+  } catch (error) {
+    await update('notifications', { id: `eq.${notification.id}` }, {
+      status: 'failed',
+      error_message: 'SMS messages could not be queued. Please try again.',
+    });
+    throw error;
+  }
+  const queued = await one<JsonRecord>('notifications', { select: '*', id: `eq.${notification.id}` });
+  if (!queued) throw new Error('The queued SMS notification could not be loaded.');
+  return queued;
 }
 
 async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ value: unknown; status?: number }> {
@@ -992,22 +1121,28 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     if (targetUserId && !await one('profiles', { select: 'id', id: `eq.${targetUserId}` })) {
       throw new ApiError('Recipient account not found.');
     }
-    const sent = channel === 'in_app';
+    if (channel === 'sms' && `${title}: ${message}`.length > 670) {
+      throw new ApiError('SMS alerts must be 670 characters or fewer, including the title.');
+    }
+    const isInApp = channel === 'in_app';
     const notification = await insert<JsonRecord>('notifications', {
       title,
       body: message,
       channel,
-      status: sent ? 'sent' : 'failed',
+      status: isInApp || channel === 'sms' ? (isInApp ? 'sent' : 'pending') : 'failed',
       target_role: targetRole,
       target_user_id: targetUserId,
       sent_by: actor.profile.id,
-      error_message: sent ? null : `No ${channel.toUpperCase()} delivery provider is configured.`,
-      sent_at: sent ? new Date().toISOString() : null,
+      error_message: isInApp || channel === 'sms' ? null : `No ${channel.toUpperCase()} delivery provider is configured.`,
+      sent_at: isInApp ? new Date().toISOString() : null,
     });
+    const result = channel === 'sms'
+      ? await queueSmsNotification(notification, targetRole, targetUserId)
+      : notification;
     await audit(actor.profile.id, 'notification_dispatched', 'notifications', Number(notification.id), {
-      channel, status: notification.status,
+      channel, status: result.status,
     });
-    return { value: notification, status: 201 };
+    return { value: result, status: 201 };
   }
   if (action === 'caller-logs' && method === 'GET') {
     requireRole(actor, STAFF);
@@ -1192,6 +1327,12 @@ Deno.serve(async request => {
   try {
     if (action === 'device-reading' && request.method === 'POST') {
       return jsonResponse(await ingestReading(request), 201);
+    }
+    if (action === 'device-sms-poll' && request.method === 'GET') {
+      return jsonResponse(await pollSmsOutbox(request, url));
+    }
+    if (action === 'device-sms-result' && request.method === 'POST') {
+      return jsonResponse(await acknowledgeSms(request));
     }
     const actor = await authenticate(request);
     const result = await dispatch(request, url, actor);

@@ -134,18 +134,20 @@ Accessible to roles: LDRRMO Staff, Supervisor, Admin.
 
 **IoT Flood Monitoring Dashboard**:
 - Real-time charts displaying water level and rainfall data from registered IoT sensors
+- Ultrasonic distance sensors can display raw distance readings; they require a calibrated height conversion before being used as water-level alerts
 - Current sensor readings with timestamps
 - Threshold-based alert indicators: when a sensor reading exceeds a configured threshold, an alert is triggered and displayed
 
 **Caller Emergency Log**:
 - Staff can manually record caller name, contact number, location, emergency type, and description
 - Caller entries are saved in the caller log table and shown in its list; they are not automatically converted to emergency reports or assigned to responders
-- There is no SMS gateway integration for receiving or sending SMS
+- Incoming SMS is not integrated. Outbound SMS broadcasts can be queued for a registered GSM gateway; actual delivery requires the ESP32 firmware to poll and acknowledge the queue.
 
 **Notification Broadcasting**:
 - Compose and send broadcast messages to all residents or a selected group
 - In-app broadcast and notification history
-- Push, SMS, and email delivery are not configured; those channel attempts are recorded as failed until a real provider is integrated
+- Push and email delivery are not configured and remain recorded as failed
+- SMS broadcasts are queued for active recipients with valid Philippine mobile numbers and are marked sent or failed as the ESP32/SIM7600 gateway reports delivery
 
 ### 3.6 Administrator Panel
 
@@ -214,7 +216,7 @@ Accessible to role: Admin only.
 ### 4.6 Notification Dispatch
 
 - In-app broadcasts are stored in PostgreSQL and shown by the application
-- SMS, email, and push channels require separately configured delivery providers; no provider is currently configured and those attempts are recorded as failed
+- SMS broadcasts use the registered ESP32/SIM7600 gateway queue; delivery remains pending until the gateway reports a result. Email and push delivery require separate providers and are recorded as failed
 
 ---
 
@@ -228,7 +230,8 @@ Accessible to role: Admin only.
 | IoT sensor offline | Device status and last received reading are shown; the system does not automatically infer physical connectivity |
 | Supabase session expired | The access token is refreshed when possible; an invalid/expired session requires signing in again |
 | Unauthorized role access | Redirect to appropriate portal; action denied |
-| SMS, email, or push request | Attempt is recorded as failed because no delivery provider is configured; only in-app notifications are delivered within the application |
+| SMS broadcast while gateway is offline | Outbox jobs remain pending until the authenticated gateway polls; timed-out jobs are retried up to three times |
+| SMS, email, or push request | SMS requires the registered GSM gateway; email and push requests are recorded as failed because no delivery provider is configured |
 
 ---
 

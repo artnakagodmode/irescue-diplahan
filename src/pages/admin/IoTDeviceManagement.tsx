@@ -15,9 +15,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Cpu, Plus, Pencil, Activity, RefreshCw, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 
-const SENSOR_TYPES = ['water_level', 'rainfall', 'wind_speed', 'temperature'];
+const SENSOR_TYPES = ['water_level', 'rainfall', 'wind_speed', 'temperature', 'distance'];
 const SENSOR_UNITS: Record<string, string> = {
-  water_level: 'm', rainfall: 'mm/hr', wind_speed: 'km/h', temperature: '°C',
+  water_level: 'm', rainfall: 'mm/hr', wind_speed: 'km/h', temperature: '°C', distance: 'cm',
 };
 
 const schema = z.object({
@@ -55,7 +55,10 @@ export default function IoTDeviceManagement() {
   const watchSensorType = form.watch('sensor_type');
   useEffect(() => {
     form.setValue('alert_unit', SENSOR_UNITS[watchSensorType] ?? '');
-  }, [watchSensorType, form]);
+    if (!editing && watchSensorType === 'distance' && !form.getValues('alert_threshold')) {
+      form.setValue('alert_threshold', '401');
+    }
+  }, [watchSensorType, form, editing]);
 
   const openAdd = () => {
     setEditing(null);
@@ -148,6 +151,11 @@ export default function IoTDeviceManagement() {
                       <FormItem><FormLabel>Unit</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
                     )} />
                   </div>
+                  {watchSensorType === 'distance' && (
+                    <p className="text-xs text-muted-foreground">
+                      Distance is measured in centimeters; alerts trigger when the reading reaches or exceeds this threshold. Use a calibrated water-height value for flood-level alerts.
+                    </p>
+                  )}
                   <FormField control={form.control} name="status" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Status</FormLabel>

@@ -5,12 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { Activity, AlertTriangle, RefreshCw, Cpu, Droplets, CloudRain } from 'lucide-react';
+import { Activity, AlertTriangle, RefreshCw, Cpu, Droplets, CloudRain, Ruler } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { format } from 'date-fns';
 
 function DeviceIcon({ type }: { type: string }) {
   if (type === 'rainfall') return <CloudRain className="h-4 w-4 text-primary" />;
+  if (type === 'distance') return <Ruler className="h-4 w-4 text-primary" />;
   return <Droplets className="h-4 w-4 text-primary" />;
 }
 

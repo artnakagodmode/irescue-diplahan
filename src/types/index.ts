@@ -9,7 +9,7 @@ export type UserRole = 'resident' | 'ldrrmo_staff' | 'supervisor' | 'admin';
 export type IncidentStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export type EmergencyType = 'fire' | 'flood' | 'medical' | 'accident' | 'landslide' | 'earthquake' | 'other';
 export type SeverityLevel = 'low' | 'moderate' | 'high' | 'critical';
-export type SensorType = 'water_level' | 'rainfall' | 'wind_speed' | 'temperature';
+export type SensorType = 'water_level' | 'rainfall' | 'wind_speed' | 'temperature' | 'distance';
 export type NotificationChannel = 'in_app' | 'push' | 'sms' | 'email';
 export type NotificationStatus = 'pending' | 'sent' | 'failed';
 

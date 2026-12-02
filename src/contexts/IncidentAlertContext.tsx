@@ -9,7 +9,7 @@ interface IncidentAlertContextValue {
   acknowledgeReport: (reportId: string) => void;
 }
 
-const ALARM_AUDIO_URL = '/alarm-siren.mp3?v=cd81139';
+const ALARM_AUDIO_URL = '/alarm-siren.mp3?v=deb5b8e05eb0';
 
 const IncidentAlertContext = createContext<IncidentAlertContextValue | null>(null);
 

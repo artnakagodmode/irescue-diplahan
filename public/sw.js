@@ -3,7 +3,7 @@
  * Provides an offline fallback for the SPA shell and cache-first static assets.
  */
 
-const CACHE_NAME = 'ldrrmo-v1';
+const CACHE_NAME = 'ldrrmo-v2';
 
 const STATIC_URLS = [
   '/',
@@ -35,6 +35,17 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match('/').then((cached) =>
+          cached || new Response('', { status: 503 })
+        )
+      )
+    );
+    return;
+  }
 
   // Cache-first for same-origin static assets
   if (request.method === 'GET') {

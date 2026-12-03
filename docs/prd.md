@@ -233,7 +233,7 @@ Accessible to role: Admin only.
 | Unauthorized role access | Redirect to appropriate portal; action denied |
 | SMS broadcast while gateway is offline | Outbox jobs remain pending until the authenticated gateway polls; timed-out jobs are retried up to three times |
 | SMS queue is offline | Outbox jobs remain pending until the authenticated GSM gateway polls; users without SMS consent are never queued |
-| Email request | Email delivery is recorded as failed because no email provider is configured |
+| Email broadcasts | Every broadcast is also emailed to active accounts in the selected audience. Resend must be configured; missing addresses and delivery failures are reported in the broadcast result. See [Email Broadcast Setup](./email-broadcasts.md). |
 
 ---
 

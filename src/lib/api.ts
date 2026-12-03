@@ -178,6 +178,7 @@ export async function dispatchNotification(payload: {
   title: string; body: string; channel?: string; target_role?: string | null; target_user_id?: string | null;
 }) {
   return result(apiRequest<Notification & {
+    email_delivery?: { configured: boolean; total: number; sent: number; failed: number; skipped: number; error_message?: string };
     push_delivery?: { configured: boolean; total: number; sent: number; failed: number; error_message?: string };
     sms_delivery?: { queued: number; skipped: number; error_message?: string };
   }>(

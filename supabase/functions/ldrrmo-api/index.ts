@@ -910,6 +910,15 @@ type PushDeliverySummary = {
   error_message?: string;
 };
 
+type EmailDeliverySummary = {
+  configured: boolean;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  error_message?: string;
+};
+
 async function sendPushNotification(
   notification: JsonRecord,
   targetRole: Role | null,
@@ -1021,6 +1030,169 @@ async function sendPushNotification(
   };
 }
 
+async function sendBroadcastEmail(
+  notification: JsonRecord,
+  targetRole: Role | null,
+  targetUserId: string | null,
+): Promise<EmailDeliverySummary> {
+  const apiKey = Deno.env.get('RESEND_API_KEY')?.trim();
+  const sender = Deno.env.get('BROADCAST_FROM_EMAIL')?.trim();
+  if (!apiKey || !sender) {
+    console.error('[LDRRMO Email] RESEND_API_KEY or BROADCAST_FROM_EMAIL is not configured.');
+    return {
+      configured: false,
+      total: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      error_message: 'Email is not configured. Add RESEND_API_KEY and BROADCAST_FROM_EMAIL to Supabase Edge Function secrets.',
+    };
+  }
+
+  const recipientQuery: Record<string, string> = {
+    select: 'id,email',
+    is_active: 'eq.true',
+    order: 'id.asc',
+    limit: '500',
+  };
+  if (targetRole) recipientQuery.role = `eq.${targetRole}`;
+  if (targetUserId) recipientQuery.id = `eq.${targetUserId}`;
+
+  const profiles: JsonRecord[] = [];
+  try {
+    for (let offset = 0; ; offset += 500) {
+      const page = await rows<JsonRecord>('profiles', { ...recipientQuery, offset: String(offset) });
+      profiles.push(...page);
+      if (page.length < 500) break;
+    }
+  } catch (error) {
+    console.error(
+      '[LDRRMO Email] Could not load broadcast recipients.',
+      error instanceof Error ? error.message : 'Unexpected recipient lookup error.',
+    );
+    return {
+      configured: true,
+      total: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      error_message: 'The email recipient list could not be loaded.',
+    };
+  }
+
+  const recipients: string[] = [];
+  const seenAddresses = new Set<string>();
+  let skipped = 0;
+  for (const profile of profiles) {
+    const email = typeof profile.email === 'string' ? profile.email.trim() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      skipped++;
+      continue;
+    }
+    const addressKey = email.toLowerCase();
+    if (seenAddresses.has(addressKey)) {
+      skipped++;
+      continue;
+    }
+    seenAddresses.add(addressKey);
+    recipients.push(email);
+  }
+
+  if (recipients.length === 0) {
+    return {
+      configured: true,
+      total: 0,
+      sent: 0,
+      failed: 0,
+      skipped,
+      error_message: 'No active users in the selected audience have a valid email address.',
+    };
+  }
+
+  const subject = String(notification.title ?? 'LDRRMO Emergency Broadcast')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 180);
+  const text = `${subject}\n\n${String(notification.body ?? '')}\n\nLDRRMO Diplahan Emergency Response System.`;
+  let sent = 0;
+  let failed = 0;
+  const providerIssues = new Set<string>();
+
+  for (let offset = 0; offset < recipients.length; offset += 100) {
+    const batch = recipients.slice(offset, offset + 100).map(email => ({
+      from: sender,
+      to: [email],
+      subject,
+      text,
+    }));
+    let response: Response;
+    try {
+      response = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `ldrrmo-${String(notification.id)}-${offset}`,
+        },
+        body: JSON.stringify(batch),
+      });
+    } catch (error) {
+      failed += batch.length;
+      providerIssues.add('Resend request failed. Check Edge Function logs.');
+      console.error(
+        '[LDRRMO Email] Resend request failed.',
+        error instanceof Error ? error.message : 'Unexpected network error.',
+      );
+      continue;
+    }
+
+    let responseData: JsonRecord = {};
+    try {
+      const parsed: unknown = await response.json();
+      if (typeof parsed === 'object' && parsed !== null) responseData = parsed as JsonRecord;
+    } catch {
+      console.error(`[LDRRMO Email] Resend returned an unreadable response (HTTP ${response.status}).`);
+    }
+    if (!response.ok) {
+      failed += batch.length;
+      providerIssues.add(`Resend rejected email delivery (HTTP ${response.status}).`);
+      console.error(`[LDRRMO Email] Resend rejected a batch (HTTP ${response.status}).`);
+      continue;
+    }
+
+    const results = Array.isArray(responseData.data) ? responseData.data : [];
+    const batchSent = Math.min(
+      batch.length,
+      results.filter(result =>
+        typeof result === 'object'
+        && result !== null
+        && 'id' in result
+        && typeof result.id === 'string'
+      ).length,
+    );
+    sent += batchSent;
+    failed += batch.length - batchSent;
+    if (batchSent !== batch.length) {
+      providerIssues.add('Resend returned an incomplete batch result.');
+      console.error(`[LDRRMO Email] Resend confirmed ${batchSent} of ${batch.length} messages in a batch.`);
+    }
+  }
+
+  const deliveryIssues = [
+    ...(failed > 0 ? [`Email failed for ${failed} of ${recipients.length} active recipient(s).`] : []),
+    ...(skipped > 0 ? [`Skipped ${skipped} active profile(s) with missing, invalid, or duplicate email addresses.`] : []),
+    ...Array.from(providerIssues),
+  ];
+  return {
+    configured: true,
+    total: recipients.length,
+    sent,
+    failed,
+    skipped,
+    ...(deliveryIssues.length > 0 ? { error_message: deliveryIssues.join(' ') } : {}),
+  };
+}
+
 async function dispatchFloodBroadcast(notificationId: number | string): Promise<JsonRecord> {
   const notification = await one<JsonRecord>('notifications', {
     select: '*',
@@ -1030,6 +1202,24 @@ async function dispatchFloodBroadcast(notificationId: number | string): Promise<
   if (!notification) {
     console.error('[LDRRMO Flood Alert] Created notification could not be loaded.', String(notificationId));
     return { notification_id: notificationId, error_message: 'The saved flood alert could not be loaded.' };
+  }
+
+  let emailDelivery: EmailDeliverySummary;
+  try {
+    emailDelivery = await sendBroadcastEmail(notification, 'resident', null);
+  } catch (error) {
+    console.error(
+      '[LDRRMO Flood Alert] Email delivery failed unexpectedly.',
+      error instanceof Error ? error.message : 'Unexpected email delivery error.',
+    );
+    emailDelivery = {
+      configured: true,
+      total: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      error_message: 'Email delivery failed unexpectedly. Check the Edge Function logs.',
+    };
   }
 
   let pushDelivery: PushDeliverySummary;
@@ -1060,6 +1250,7 @@ async function dispatchFloodBroadcast(notificationId: number | string): Promise<
 
   return {
     notification_id: notificationId,
+    email_delivery: emailDelivery,
     push_delivery: pushDelivery,
     sms_delivery: smsDelivery,
   };
@@ -1556,14 +1747,41 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       title,
       body: message,
       channel,
-      status: isInApp ? 'sent' : channel === 'sms' || isPush ? 'pending' : 'failed',
+      status: isInApp ? 'sent' : 'pending',
       target_role: targetRole,
       target_user_id: targetUserId,
       sent_by: actor.profile.id,
-      error_message: isInApp || channel === 'sms' || isPush ? null : `No ${channel.toUpperCase()} delivery provider is configured.`,
+      error_message: null,
       sent_at: isInApp ? new Date().toISOString() : null,
     });
     let result = notification;
+    let emailDelivery: EmailDeliverySummary;
+    try {
+      emailDelivery = await sendBroadcastEmail(notification, targetRole, targetUserId);
+    } catch (error) {
+      console.error(
+        '[LDRRMO Email] Broadcast delivery failed unexpectedly.',
+        error instanceof Error ? error.message : 'Unexpected email delivery error.',
+      );
+      emailDelivery = {
+        configured: true,
+        total: 0,
+        sent: 0,
+        failed: 0,
+        skipped: 0,
+        error_message: 'Email delivery failed unexpectedly. Check the Edge Function logs.',
+      };
+    }
+    if (channel === 'email') {
+      const emailSent = emailDelivery.sent > 0;
+      const updated = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
+        status: emailSent ? 'sent' : 'failed',
+        sent_at: emailSent ? new Date().toISOString() : null,
+        error_message: emailDelivery.error_message ?? (emailSent ? null : 'No email recipients received this broadcast.'),
+      });
+      if (!updated[0]) throw new Error('The email notification delivery status could not be saved.');
+      result = updated[0];
+    }
     let pushDelivery: PushDeliverySummary | undefined;
     if (isPush) {
       try {
@@ -1596,11 +1814,18 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     const smsDelivery = smsQueue.delivery;
     if (channel === 'sms') result = smsQueue.notification;
     await audit(actor.profile.id, 'notification_dispatched', 'notifications', Number(notification.id), {
-      channel, status: result.status, sms_queued: smsDelivery.queued,
+      channel,
+      status: result.status,
+      email_configured: emailDelivery.configured,
+      email_sent: emailDelivery.sent,
+      email_failed: emailDelivery.failed,
+      email_skipped: emailDelivery.skipped,
+      sms_queued: smsDelivery.queued,
     });
     return {
       value: {
         ...result,
+        email_delivery: emailDelivery,
         ...(pushDelivery ? { push_delivery: pushDelivery } : {}),
         sms_delivery: smsDelivery,
       },

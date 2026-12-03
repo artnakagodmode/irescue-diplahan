@@ -116,6 +116,7 @@ export interface IotDevice {
   sensor_type: SensorType;
   alert_threshold: number;
   alert_unit: string;
+  zero_water_distance_cm: number | null;
   status: string;
   last_reading: number | null;
   last_reading_at: string | null;

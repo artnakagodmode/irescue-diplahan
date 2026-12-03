@@ -487,8 +487,35 @@ async function saveDevice(
     if (body.longitude !== undefined) fields.longitude = finiteNumber(body.longitude, -180, 180, 'Longitude');
     if (body.alert_threshold !== undefined) fields.alert_threshold = finiteNumber(body.alert_threshold, -1_000_000, 1_000_000, 'Threshold');
     if (body.alert_unit !== undefined) fields.alert_unit = requiredText(body.alert_unit, 'Alert unit', 12);
+    if (body.zero_water_distance_cm !== undefined) {
+      fields.zero_water_distance_cm = body.zero_water_distance_cm === null
+        ? null
+        : finiteNumber(body.zero_water_distance_cm, 215.36, 400, 'Zero-water reference distance');
+    }
     if (body.status !== undefined) fields.status = validEnum(body.status, ['active', 'inactive', 'maintenance'], 'status');
     if (Object.keys(fields).length === 0) throw new ApiError('No sensor fields were provided.');
+    const current = await one<JsonRecord>('iot_devices', {
+      select: 'sensor_type,alert_unit,zero_water_distance_cm',
+      id: `eq.${id}`,
+    });
+    if (!current) throw new ApiError('IoT device not found.', 404);
+    const resultingSensorType = fields.sensor_type ?? current.sensor_type;
+    const resultingUnit = fields.alert_unit ?? current.alert_unit;
+    if (resultingSensorType === 'distance' && String(resultingUnit).trim().toLowerCase() !== 'cm') {
+      throw new ApiError('Distance flood sensors must report centimeters.', 422);
+    }
+    const floodSettingsChanged = (
+      fields.sensor_type !== undefined && fields.sensor_type !== current.sensor_type
+    ) || (
+      fields.alert_unit !== undefined && fields.alert_unit !== current.alert_unit
+    ) || (
+      fields.zero_water_distance_cm !== undefined
+      && (current.zero_water_distance_cm === null ? null : Number(current.zero_water_distance_cm))
+        !== (fields.zero_water_distance_cm === null ? null : Number(fields.zero_water_distance_cm))
+    );
+    if (floodSettingsChanged) {
+      fields.flood_alert_latched_stage = 0;
+    }
     const updated = await update<JsonRecord>('iot_devices', { id: `eq.${id}` }, fields);
     if (!updated[0]) throw new ApiError('IoT device not found.', 404);
     await audit(actor.profile.id, 'iot_device_updated', 'iot_devices', id);
@@ -501,6 +528,7 @@ async function saveDevice(
       sensor_type: updated[0].sensor_type,
       alert_threshold: updated[0].alert_threshold,
       alert_unit: updated[0].alert_unit,
+      zero_water_distance_cm: updated[0].zero_water_distance_cm,
       status: updated[0].status,
       last_reading: updated[0].last_reading,
       last_reading_at: updated[0].last_reading_at,
@@ -513,6 +541,10 @@ async function saveDevice(
   const sensorType = validEnum(body.sensor_type, ['water_level', 'rainfall', 'wind_speed', 'temperature', 'distance'], 'sensor type');
   const defaults: Record<string, string> = { water_level: 'm', rainfall: 'mm', wind_speed: 'm/s', temperature: '°C', distance: 'cm' };
   const defaultThreshold = sensorType === 'distance' ? 401 : 5;
+  const alertUnit = body.alert_unit === undefined ? defaults[sensorType] : requiredText(body.alert_unit, 'Alert unit', 12);
+  if (sensorType === 'distance' && alertUnit.trim().toLowerCase() !== 'cm') {
+    throw new ApiError('Distance flood sensors must report centimeters.', 422);
+  }
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
   const token = Array.from(tokenBytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -526,7 +558,10 @@ async function saveDevice(
     longitude: finiteNumber(body.longitude, -180, 180, 'Longitude'),
     sensor_type: sensorType,
     alert_threshold: finiteNumber(body.alert_threshold ?? defaultThreshold, -1_000_000, 1_000_000, 'Threshold'),
-    alert_unit: body.alert_unit === undefined ? defaults[sensorType] : requiredText(body.alert_unit, 'Alert unit', 12),
+    alert_unit: alertUnit,
+    zero_water_distance_cm: body.zero_water_distance_cm === undefined || body.zero_water_distance_cm === null
+      ? null
+      : finiteNumber(body.zero_water_distance_cm, 215.36, 400, 'Zero-water reference distance'),
     status: validEnum(body.status ?? 'active', ['active', 'inactive', 'maintenance'], 'status'),
     device_token_hash: hash,
   });
@@ -559,10 +594,17 @@ async function ingestReading(request: Request): Promise<JsonRecord> {
   const code = requiredText(body.device_code, 'Device code', 48)!;
   const reading = finiteNumber(body.reading ?? body.value, -1_000_000, 1_000_000, 'Reading')!;
   const device = await authenticateDevice(request, code);
-  return await rpc<JsonRecord>('record_sensor_reading', {
+  const result = await rpc<JsonRecord>('record_sensor_reading', {
     p_device_id: device.id,
     p_reading: reading,
   });
+  const notificationIds = Array.isArray(result.flood_notification_ids)
+    ? result.flood_notification_ids.filter((id): id is number | string => typeof id === 'number' || typeof id === 'string')
+    : [];
+  if (notificationIds.length === 0) return result;
+
+  const broadcasts = await Promise.all(notificationIds.map(id => dispatchFloodBroadcast(id)));
+  return { ...result, flood_broadcasts: broadcasts };
 }
 
 async function pollSmsOutbox(request: Request, url: URL): Promise<JsonRecord> {
@@ -979,6 +1021,50 @@ async function sendPushNotification(
   };
 }
 
+async function dispatchFloodBroadcast(notificationId: number | string): Promise<JsonRecord> {
+  const notification = await one<JsonRecord>('notifications', {
+    select: '*',
+    id: `eq.${notificationId}`,
+    target_role: 'eq.resident',
+  });
+  if (!notification) {
+    console.error('[LDRRMO Flood Alert] Created notification could not be loaded.', String(notificationId));
+    return { notification_id: notificationId, error_message: 'The saved flood alert could not be loaded.' };
+  }
+
+  let pushDelivery: PushDeliverySummary;
+  try {
+    pushDelivery = await sendPushNotification(notification, 'resident', null);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Push delivery failed unexpectedly.';
+    console.error('[LDRRMO Flood Alert] Push delivery failed.', message);
+    pushDelivery = { configured: false, total: 0, sent: 0, failed: 1, error_message: message };
+  }
+
+  let smsDelivery: SmsDeliverySummary;
+  if (Deno.env.get('FLOOD_SMS_GATEWAY_ENABLED') === 'true') {
+    try {
+      smsDelivery = (await queueSmsNotification(notification, 'resident', null)).delivery;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'SMS queueing failed unexpectedly.';
+      console.error('[LDRRMO Flood Alert] SMS queueing failed.', message);
+      smsDelivery = { queued: 0, skipped: 0, error_message: message };
+    }
+  } else {
+    smsDelivery = {
+      queued: 0,
+      skipped: 0,
+      error_message: 'Automatic flood SMS is paused until the SIM7600 gateway is tested and explicitly enabled.',
+    };
+  }
+
+  return {
+    notification_id: notificationId,
+    push_delivery: pushDelivery,
+    sms_delivery: smsDelivery,
+  };
+}
+
 async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ value: unknown; status?: number }> {
   const action = url.searchParams.get('action') ?? '';
   const method = request.method.toUpperCase();
@@ -1359,7 +1445,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     requireRole(actor, STAFF);
     return {
       value: await rows('iot_devices', {
-        select: 'id,device_code,name,latitude,longitude,sensor_type,alert_threshold,alert_unit,status,last_reading,last_reading_at,created_at,updated_at',
+        select: 'id,device_code,name,latitude,longitude,sensor_type,alert_threshold,alert_unit,zero_water_distance_cm,status,last_reading,last_reading_at,created_at,updated_at',
         order: 'name.asc',
       }),
     };

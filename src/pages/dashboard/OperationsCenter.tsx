@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getIotDevices, getOperationsSummary, getStaffProfiles } from '@/lib/api';
+import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
 import type { EmergencyReport, IotDevice } from '@/types/index';
 import DashboardMap from './DashboardMap';
 import { Button } from '@/components/ui/button';
@@ -53,9 +54,15 @@ export default function OperationsCenter() {
 
   const activeIncidents = counts.open + counts.in_progress;
   const floodSensors = devices.filter(d =>
-    d.status === 'active' && (d.sensor_type === 'water_level' || d.sensor_type === 'rainfall'),
+    d.status === 'active' && (d.sensor_type === 'water_level' || d.sensor_type === 'rainfall' || d.sensor_type === 'distance'),
   );
-  const alertDevices = devices.filter(d => d.last_reading !== null && d.last_reading >= d.alert_threshold);
+  const alertDevices = devices.filter(d => {
+    const stage = getFloodStage(d);
+    if (stage !== 'unsupported' && stage !== 'uncalibrated') return stage === 'warning' || stage === 'critical';
+    return d.sensor_type !== 'distance' && d.last_reading !== null && d.last_reading >= d.alert_threshold;
+  });
+  const hasCriticalFlood = alertDevices.some(device => getFloodStage(device) === 'critical');
+  const hasWarningFlood = alertDevices.some(device => getFloodStage(device) === 'warning');
   const statCards = [
     { label: 'Active Incidents', value: activeIncidents, icon: AlertTriangle, tone: 'red' },
     { label: 'Flood Sensors', value: floodSensors.length, icon: Waves, tone: 'blue' },
@@ -98,12 +105,15 @@ export default function OperationsCenter() {
       </div>
 
       {alertDevices.length > 0 && (
-        <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+        <div className={`flex items-start gap-3 rounded-lg border p-3 ${hasCriticalFlood ? 'border-red-200 bg-red-50 text-red-900' : hasWarningFlood ? 'border-orange-200 bg-orange-50 text-orange-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
+          <ShieldAlert className={`mt-0.5 h-5 w-5 shrink-0 ${hasCriticalFlood ? 'text-red-700' : hasWarningFlood ? 'text-orange-700' : 'text-red-700'}`} />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Sensor threshold exceeded</p>
-            <p className="mt-0.5 text-xs text-red-800">
-              {alertDevices.map(d => `${d.name}: ${d.last_reading} ${d.alert_unit}`).join(' · ')}
+            <p className="text-sm font-semibold">{hasCriticalFlood ? 'Critical flood level reached' : hasWarningFlood ? 'Flood warning level reached' : 'Sensor threshold exceeded'}</p>
+            <p className={`mt-0.5 text-xs ${hasCriticalFlood ? 'text-red-800' : hasWarningFlood ? 'text-orange-800' : 'text-red-800'}`}>
+              {alertDevices.map(d => {
+                const depth = getFloodDepthFeet(d);
+                return `${d.name}: ${depth !== null ? `${depth.toFixed(2)} ft` : `${d.last_reading} ${d.alert_unit}`}`;
+              }).join(' · ')}
             </p>
           </div>
           <Button asChild variant="outline" size="sm" className="h-8 shrink-0 border-red-200 bg-white text-red-800 hover:bg-red-100">
@@ -186,7 +196,20 @@ export default function OperationsCenter() {
                   No active flood sensors are registered.
                 </div>
               ) : floodSensors.slice(0, 5).map(device => {
-                const isAlert = device.last_reading !== null && device.last_reading >= device.alert_threshold;
+                const stage = getFloodStage(device);
+                const depth = getFloodDepthFeet(device);
+                const floodStageKnown = stage !== 'unsupported' && stage !== 'uncalibrated';
+                const isAlert = floodStageKnown
+                  ? stage === 'warning' || stage === 'critical'
+                  : device.sensor_type !== 'distance' && device.last_reading !== null && device.last_reading >= device.alert_threshold;
+                const levelTone = stage === 'critical' ? 'text-red-700' : stage === 'warning' ? 'text-orange-700' : isAlert ? 'text-red-700' : 'text-slate-600';
+                const statusTone = stage === 'critical'
+                  ? 'bg-red-100 text-red-800'
+                  : stage === 'warning'
+                    ? 'bg-orange-100 text-orange-800'
+                    : stage === 'uncalibrated'
+                      ? 'bg-amber-100 text-amber-800'
+                      : isAlert ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800';
                 return (
                   <div key={device.id} className="grid grid-cols-[1.2fr_1fr_0.8fr] items-center gap-2 px-4 py-2.5">
                     <div className="flex min-w-0 items-center gap-2">
@@ -196,11 +219,11 @@ export default function OperationsCenter() {
                         <p className="truncate text-[9px] text-slate-400">{device.name}</p>
                       </div>
                     </div>
-                    <span className={`text-[10px] font-medium ${isAlert ? 'text-red-700' : 'text-slate-600'}`}>
-                      {device.last_reading === null ? 'No data' : `${device.last_reading} ${device.alert_unit}`}
+                    <span className={`text-[10px] font-medium ${levelTone}`}>
+                      {depth !== null ? `${depth.toFixed(2)} ft` : device.last_reading === null ? 'No data' : `${device.last_reading} ${device.alert_unit}`}
                     </span>
-                    <span className={`w-fit rounded-full px-2 py-0.5 text-[9px] font-semibold ${isAlert ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                      {isAlert ? 'Alert' : 'Normal'}
+                    <span className={`w-fit rounded-full px-2 py-0.5 text-[9px] font-semibold ${statusTone}`}>
+                      {stage === 'critical' ? 'Critical' : stage === 'warning' ? 'Warning' : stage === 'uncalibrated' ? 'Calibrate' : isAlert ? 'Alert' : 'Normal'}
                     </span>
                   </div>
                 );

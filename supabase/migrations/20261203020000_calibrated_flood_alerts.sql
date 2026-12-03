@@ -1,0 +1,145 @@
+ALTER TABLE public.iot_devices
+  ADD COLUMN zero_water_distance_cm numeric(8, 3),
+  ADD COLUMN flood_alert_latched_stage smallint NOT NULL DEFAULT 0,
+  ADD CONSTRAINT iot_devices_zero_water_distance_range
+    CHECK (
+      zero_water_distance_cm IS NULL
+      OR zero_water_distance_cm BETWEEN 215.36 AND 400
+    ),
+  ADD CONSTRAINT iot_devices_flood_alert_latched_stage_range
+    CHECK (flood_alert_latched_stage BETWEEN 0 AND 2),
+  ADD CONSTRAINT iot_devices_distance_unit_cm
+    CHECK (sensor_type <> 'distance' OR lower(alert_unit) = 'cm');
+
+CREATE OR REPLACE FUNCTION public.record_sensor_reading(
+  p_device_id bigint,
+  p_reading numeric
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_device public.iot_devices;
+  v_alert boolean;
+  v_depth_ft numeric;
+  v_stage smallint := 0;
+  v_latched_stage smallint := 0;
+  v_notification_id bigint;
+  v_notification_ids jsonb := '[]'::jsonb;
+BEGIN
+  SELECT * INTO v_device FROM public.iot_devices
+  WHERE id = p_device_id AND status = 'active' FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'The device is inactive or does not exist' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_device.sensor_type = 'distance'
+    OR (
+      v_device.sensor_type = 'water_level'
+      AND lower(v_device.alert_unit) IN ('ft', 'feet', 'm', 'meter', 'meters')
+    )
+  THEN
+    IF v_device.sensor_type = 'distance' THEN
+      IF p_reading < 2 OR p_reading > 400 THEN
+        RAISE EXCEPTION 'Distance readings must be between 2 and 400 cm' USING ERRCODE = '22023';
+      END IF;
+      IF v_device.zero_water_distance_cm IS NOT NULL THEN
+        v_depth_ft := greatest(0, (v_device.zero_water_distance_cm - p_reading) / 30.48);
+      END IF;
+    ELSIF lower(v_device.alert_unit) IN ('ft', 'feet') THEN
+      v_depth_ft := greatest(0, p_reading);
+    ELSE
+      v_depth_ft := greatest(0, p_reading * 3.28084);
+    END IF;
+
+    IF v_depth_ft IS NOT NULL THEN
+      v_stage := CASE
+        WHEN v_depth_ft >= 7 THEN 2
+        WHEN v_depth_ft >= 5 THEN 1
+        ELSE 0
+      END;
+      v_latched_stage := v_device.flood_alert_latched_stage;
+    END IF;
+
+    IF v_stage = 0 THEN
+      v_latched_stage := 0;
+    ELSIF v_stage = 2 AND v_latched_stage < 2 THEN
+      INSERT INTO public.notifications (title, body, channel, status, target_role, sent_at)
+      VALUES (
+        'Flood Critical: Water level reached 7 ft',
+        format(
+          '%s reports a critical flood level of 7 ft (current level: %s ft). Follow official LDRRMO instructions and move to safety.',
+          v_device.name,
+          round(v_depth_ft, 2)
+        ),
+        'in_app',
+        'sent',
+        'resident',
+        now()
+      )
+      RETURNING id INTO v_notification_id;
+      v_notification_ids := v_notification_ids || jsonb_build_array(v_notification_id);
+      v_latched_stage := 2;
+    ELSIF v_stage = 1 AND v_latched_stage < 1 THEN
+      INSERT INTO public.notifications (title, body, channel, status, target_role, sent_at)
+      VALUES (
+        'Flood Warning: Water level reached 5 ft',
+        format(
+          '%s reports that the flood level has reached 5 ft (current level: %s ft). Monitor official LDRRMO updates and prepare for possible evacuation.',
+          v_device.name,
+          round(v_depth_ft, 2)
+        ),
+        'in_app',
+        'sent',
+        'resident',
+        now()
+      )
+      RETURNING id INTO v_notification_id;
+      v_notification_ids := v_notification_ids || jsonb_build_array(v_notification_id);
+      v_latched_stage := 1;
+    END IF;
+
+    v_alert := COALESCE(v_stage > 0, false);
+    INSERT INTO public.sensor_readings(device_id, value, unit, is_alert)
+    VALUES (v_device.id, p_reading, v_device.alert_unit, v_alert);
+    UPDATE public.iot_devices
+    SET last_reading = p_reading,
+        last_reading_at = now(),
+        flood_alert_latched_stage = v_latched_stage
+    WHERE id = v_device.id;
+
+    RETURN jsonb_build_object(
+      'accepted', true,
+      'is_alert', v_alert,
+      'water_depth_ft', v_depth_ft,
+      'alert_stage', CASE
+        WHEN v_depth_ft IS NULL THEN 'uncalibrated'
+        WHEN v_stage = 2 THEN 'critical'
+        WHEN v_stage = 1 THEN 'warning'
+        ELSE 'normal'
+      END,
+      'flood_notification_ids', v_notification_ids
+    );
+  END IF;
+
+  v_alert := p_reading >= v_device.alert_threshold;
+  INSERT INTO public.sensor_readings(device_id, value, unit, is_alert)
+  VALUES (v_device.id, p_reading, v_device.alert_unit, v_alert);
+  UPDATE public.iot_devices
+  SET last_reading = p_reading, last_reading_at = now()
+  WHERE id = v_device.id;
+  IF v_alert THEN
+    INSERT INTO public.notifications(title, body, channel, status, target_role, sent_at)
+    SELECT 'Sensor Alert: ' || v_device.name,
+           'Measured ' || p_reading::text || ' ' || v_device.alert_unit
+             || '; configured threshold is ' || v_device.alert_threshold::text
+             || ' ' || v_device.alert_unit || '.',
+           'in_app', 'sent', roles.role, now()
+    FROM (VALUES ('ldrrmo_staff'), ('supervisor'), ('admin')) AS roles(role);
+  END IF;
+
+  RETURN jsonb_build_object('accepted', true, 'is_alert', v_alert);
+END;
+$$;

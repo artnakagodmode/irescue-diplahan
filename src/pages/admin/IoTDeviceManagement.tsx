@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { getIotDevices, upsertIotDevice } from '@/lib/api';
+import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
 import type { IotDevice } from '@/types/index';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,11 @@ const schema = z.object({
   longitude: z.string().min(1),
   alert_threshold: z.string().min(1),
   alert_unit: z.string().min(1),
+  zero_water_distance_cm: z.string().optional().refine(value => {
+    if (!value) return true;
+    const distance = Number(value);
+    return Number.isFinite(distance) && distance >= 215.36 && distance <= 400;
+  }, 'Enter a reference distance from 215.36 to 400 cm.'),
   status: z.string().min(1),
 });
 type FormData = z.infer<typeof schema>;
@@ -42,7 +48,7 @@ export default function IoTDeviceManagement() {
 
   const form = useForm<FormData, unknown, FormData>({
     resolver: zodResolver(schema) as import('react-hook-form').Resolver<FormData>,
-    defaultValues: { sensor_type: 'water_level', alert_unit: 'm', status: 'active' },
+    defaultValues: { sensor_type: 'water_level', alert_unit: 'm', zero_water_distance_cm: '', status: 'active' },
   });
 
   const load = useCallback(() => {
@@ -62,7 +68,7 @@ export default function IoTDeviceManagement() {
 
   const openAdd = () => {
     setEditing(null);
-    form.reset({ sensor_type: 'water_level', alert_unit: 'm', status: 'active' });
+    form.reset({ sensor_type: 'water_level', alert_unit: 'm', zero_water_distance_cm: '', status: 'active' });
     setOpen(true);
   };
   const openEdit = (d: IotDevice) => {
@@ -71,6 +77,7 @@ export default function IoTDeviceManagement() {
       device_code: d.device_code, name: d.name, sensor_type: d.sensor_type,
       latitude: String(d.latitude), longitude: String(d.longitude),
       alert_threshold: String(d.alert_threshold), alert_unit: d.alert_unit, status: d.status,
+      zero_water_distance_cm: d.zero_water_distance_cm == null ? '' : String(d.zero_water_distance_cm),
     });
     setOpen(true);
   };
@@ -83,7 +90,9 @@ export default function IoTDeviceManagement() {
       sensor_type: values.sensor_type as never,
       latitude: parseFloat(values.latitude), longitude: parseFloat(values.longitude),
       alert_threshold: parseFloat(values.alert_threshold),
-      alert_unit: values.alert_unit, status: values.status,
+      alert_unit: values.alert_unit,
+      zero_water_distance_cm: values.zero_water_distance_cm ? parseFloat(values.zero_water_distance_cm) : null,
+      status: values.status,
     };
     const { data, error } = await upsertIotDevice(payload);
     setSaving(false);
@@ -143,18 +152,31 @@ export default function IoTDeviceManagement() {
                       <FormItem><FormLabel>Longitude</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
                     )} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <FormField control={form.control} name="alert_threshold" render={({ field }) => (
-                      <FormItem><FormLabel>Alert Threshold</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
-                    )} />
-                    <FormField control={form.control} name="alert_unit" render={({ field }) => (
-                      <FormItem><FormLabel>Unit</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
-                    )} />
-                  </div>
+                  {watchSensorType !== 'distance' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <FormField control={form.control} name="alert_threshold" render={({ field }) => (
+                        <FormItem><FormLabel>Alert Threshold</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
+                      )} />
+                      <FormField control={form.control} name="alert_unit" render={({ field }) => (
+                        <FormItem><FormLabel>Unit</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
+                      )} />
+                    </div>
+                  )}
                   {watchSensorType === 'distance' && (
-                    <p className="text-xs text-muted-foreground">
-                      Distance is measured in centimeters; alerts trigger when the reading reaches or exceeds this threshold. Use a calibrated water-height value for flood-level alerts.
-                    </p>
+                    <>
+                      <FormField control={form.control} name="zero_water_distance_cm" render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>0-ft waterline reference (cm)</FormLabel>
+                          <FormControl>
+                            <Input type="number" min="215.36" max="400" step="0.01" className="px-3" placeholder="Measure sensor-to-water distance at 0 ft" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )} />
+                      <p className="text-xs text-muted-foreground">
+                        Measure vertically from the sensor face to the water surface when the gauge reads 0 ft. Flood warnings stay disabled until calibrated. The reference must be at least 215.36 cm and within the sensor&apos;s 400 cm range to measure a 7 ft level.
+                      </p>
+                    </>
                   )}
                   <FormField control={form.control} name="status" render={({ field }) => (
                     <FormItem>
@@ -216,9 +238,24 @@ export default function IoTDeviceManagement() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {devices.map(d => {
-            const isAlert = d.last_reading !== null && d.last_reading >= d.alert_threshold;
+            const floodStage = getFloodStage(d);
+            const floodDepth = getFloodDepthFeet(d);
+            const isFloodCalibrated = floodStage !== 'unsupported' && floodStage !== 'uncalibrated';
+            const isAlert = isFloodCalibrated
+              ? floodStage === 'warning' || floodStage === 'critical'
+              : d.sensor_type !== 'distance' && d.last_reading !== null && d.last_reading >= d.alert_threshold;
+            const levelTone = floodStage === 'critical'
+              ? 'text-red-700'
+              : floodStage === 'warning'
+                ? 'text-orange-700'
+                : 'text-foreground';
+            const cardTone = floodStage === 'critical'
+              ? 'border-red-500 bg-red-50/60 dark:bg-red-950/20'
+              : floodStage === 'warning'
+                ? 'border-orange-500 bg-orange-50/60 dark:bg-orange-950/20'
+                : isAlert ? 'border-[hsl(var(--severity-critical)/0.5)]' : 'border-border';
             return (
-              <Card key={d.id} className={`bg-card border-border ${isAlert ? 'border-[hsl(var(--severity-critical)/0.5)]' : ''}`}>
+              <Card key={d.id} className={`bg-card ${cardTone}`}>
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2 min-w-0">
@@ -234,11 +271,18 @@ export default function IoTDeviceManagement() {
                     <div><span className="text-muted-foreground">Type</span><p className="capitalize">{d.sensor_type.replace('_',' ')}</p></div>
                     <div>
                       <span className="text-muted-foreground">Last Reading</span>
-                      <p className={isAlert ? 'text-[hsl(var(--severity-critical))] font-semibold' : 'font-medium'}>
-                        {d.last_reading !== null ? `${d.last_reading} ${d.alert_unit}` : '—'}
+                      <p className={isAlert ? `${levelTone} font-semibold` : 'font-medium'}>
+                        {floodDepth !== null
+                          ? `${floodDepth.toFixed(2)} ft`
+                          : d.last_reading !== null ? `${d.last_reading} ${d.alert_unit}` : '—'}
                       </p>
                     </div>
-                    <div><span className="text-muted-foreground">Threshold</span><p>{d.alert_threshold} {d.alert_unit}</p></div>
+                    <div>
+                      <span className="text-muted-foreground">Flood stage</span>
+                      <p className={floodStage === 'critical' ? 'font-semibold text-red-700' : floodStage === 'warning' ? 'font-semibold text-orange-700' : 'font-medium'}>
+                        {floodStage === 'uncalibrated' ? 'Needs calibration' : floodStage === 'unsupported' ? `${d.alert_threshold} ${d.alert_unit}` : floodStage === 'critical' ? 'Critical · 7 ft' : floodStage === 'warning' ? 'Warning · 5 ft' : 'Normal'}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground/60">
                     <MapPin className="h-3 w-3 shrink-0" />

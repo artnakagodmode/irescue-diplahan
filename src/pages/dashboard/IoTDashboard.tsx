@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { getIotDevices, getSensorReadings } from '@/lib/api';
+import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
 import type { IotDevice, SensorReading } from '@/types/index';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -15,16 +16,27 @@ function DeviceIcon({ type }: { type: string }) {
   return <Droplets className="h-4 w-4 text-primary" />;
 }
 
-function StatusDot({ status, isAlert }: { status: string; isAlert?: boolean }) {
-  if (isAlert) return <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--severity-critical))] critical-pulse shrink-0" />;
+function StatusDot({ status, stage, isAlert }: { status: string; stage?: string; isAlert?: boolean }) {
+  if (stage === 'critical' || (isAlert && stage !== 'warning')) return <span className="h-2.5 w-2.5 rounded-full bg-red-600 critical-pulse shrink-0" />;
+  if (stage === 'warning') return <span className="h-2.5 w-2.5 rounded-full bg-orange-500 critical-pulse shrink-0" />;
   if (status === 'active') return <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--severity-low))] shrink-0" />;
   return <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/40 shrink-0" />;
 }
 
-function SensorChart({ readings, threshold, unit }: { readings: SensorReading[]; threshold: number; unit: string }) {
+function SensorChart({ readings, threshold, unit, device }: {
+  readings: SensorReading[];
+  threshold: number;
+  unit: string;
+  device: IotDevice;
+}) {
+  const isFloodDepthChart = device.sensor_type === 'distance'
+    ? device.zero_water_distance_cm != null
+    : getFloodDepthFeet(device, 0) !== null;
   const data = [...readings].reverse().slice(-30).map(r => ({
     time: format(new Date(r.recorded_at), 'HH:mm'),
-    value: r.value,
+    value: isFloodDepthChart
+      ? getFloodDepthFeet(device, r.value) ?? r.value
+      : r.value,
     alert: r.is_alert,
   }));
 
@@ -36,10 +48,17 @@ function SensorChart({ readings, threshold, unit }: { readings: SensorReading[];
           <YAxis tick={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }} tickLine={false} axisLine={false} />
           <Tooltip
             contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 4, fontSize: 11 }}
-            formatter={(v: number) => [`${v} ${unit}`, 'Reading']}
+            formatter={(v: number) => [`${v.toFixed(2)} ${isFloodDepthChart ? 'ft' : unit}`, 'Reading']}
           />
-          <ReferenceLine y={threshold} stroke="hsl(var(--severity-critical))" strokeDasharray="3 3" label={{ value: 'Threshold', fill: 'hsl(var(--severity-critical))', fontSize: 9, position: 'insideTopRight' }} />
-          <Line type="monotone" dataKey="value" stroke="hsl(var(--primary))" strokeWidth={1.5} dot={false} />
+          {isFloodDepthChart ? (
+            <>
+              <ReferenceLine y={5} stroke="#f97316" strokeDasharray="3 3" label={{ value: 'Warning 5 ft', fill: '#f97316', fontSize: 9, position: 'insideTopRight' }} />
+              <ReferenceLine y={7} stroke="#dc2626" strokeDasharray="3 3" label={{ value: 'Critical 7 ft', fill: '#dc2626', fontSize: 9, position: 'insideTopRight' }} />
+            </>
+          ) : (
+            <ReferenceLine y={threshold} stroke="hsl(var(--severity-critical))" strokeDasharray="3 3" label={{ value: 'Threshold', fill: 'hsl(var(--severity-critical))', fontSize: 9, position: 'insideTopRight' }} />
+          )}
+          <Line type="monotone" dataKey="value" stroke={isFloodDepthChart ? '#f97316' : 'hsl(var(--primary))'} strokeWidth={1.5} dot={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
@@ -69,7 +88,18 @@ export default function IoTDashboard() {
     return () => window.clearInterval(timer);
   }, [loadAll]);
 
-  const alertDevices = devices.filter(d => d.last_reading !== null && d.last_reading >= d.alert_threshold);
+  const alertDevices = devices.filter(d => {
+    const stage = getFloodStage(d);
+    if (stage !== 'unsupported' && stage !== 'uncalibrated') return stage === 'warning' || stage === 'critical';
+    return d.sensor_type !== 'distance' && d.last_reading !== null && d.last_reading >= d.alert_threshold;
+  });
+  const alertHasCriticalFlood = alertDevices.some(device => getFloodStage(device) === 'critical');
+  const alertHasWarningFlood = alertDevices.some(device => getFloodStage(device) === 'warning');
+  const alertBannerTone = alertHasCriticalFlood
+    ? 'border-red-500/50 bg-red-500/10'
+    : alertHasWarningFlood
+      ? 'border-orange-500/50 bg-orange-500/10'
+      : 'border-[hsl(var(--severity-critical)/0.5)] bg-[hsl(var(--severity-critical)/0.1)]';
 
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto">
@@ -89,15 +119,23 @@ export default function IoTDashboard() {
 
       {/* Alert banner */}
       {alertDevices.length > 0 && (
-        <div className="mb-6 rounded border border-[hsl(var(--severity-critical)/0.5)] bg-[hsl(var(--severity-critical)/0.1)] p-4 flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-[hsl(var(--severity-critical))] shrink-0 mt-0.5" />
+        <div className={`mb-6 rounded border p-4 flex items-start gap-3 ${alertBannerTone}`}>
+          <AlertTriangle className={`h-5 w-5 shrink-0 mt-0.5 ${alertHasCriticalFlood ? 'text-red-600' : alertHasWarningFlood ? 'text-orange-600' : 'text-[hsl(var(--severity-critical))]'}`} />
           <div>
-            <p className="text-sm font-semibold text-[hsl(var(--severity-critical))] mb-1">⚠️ Threshold Exceeded</p>
-            {alertDevices.map(d => (
-              <p key={d.id} className="text-xs text-muted-foreground">
-                {d.name}: {d.last_reading} {d.alert_unit} (threshold: {d.alert_threshold} {d.alert_unit})
-              </p>
-            ))}
+            <p className={`text-sm font-semibold mb-1 ${alertHasCriticalFlood ? 'text-red-700' : alertHasWarningFlood ? 'text-orange-700' : 'text-[hsl(var(--severity-critical))]'}`}>
+              {alertHasCriticalFlood ? 'Critical flood level reached · 7 ft' : alertHasWarningFlood ? 'Flood warning level reached · 5 ft' : '⚠️ Threshold Exceeded'}
+            </p>
+            {alertDevices.map(d => {
+              const depth = getFloodDepthFeet(d);
+              const stage = getFloodStage(d);
+              return (
+                <p key={d.id} className={`text-xs ${stage === 'critical' ? 'text-red-700' : stage === 'warning' ? 'text-orange-700' : 'text-muted-foreground'}`}>
+                  {d.name}: {depth !== null
+                    ? `${depth.toFixed(2)} ft (${stage})`
+                    : `${d.last_reading} ${d.alert_unit} (threshold: ${d.alert_threshold} ${d.alert_unit})`}
+                </p>
+              );
+            })}
           </div>
         </div>
       )}
@@ -110,26 +148,46 @@ export default function IoTDashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {devices.map(d => {
             const devReadings = readings[d.id] ?? [];
-            const isAlert = d.last_reading !== null && d.last_reading >= d.alert_threshold;
+            const floodStage = getFloodStage(d);
+            const floodDepth = getFloodDepthFeet(d);
+            const isFloodSensor = floodStage !== 'unsupported' && floodStage !== 'uncalibrated';
+            const isAlert = isFloodSensor
+              ? floodStage === 'warning' || floodStage === 'critical'
+              : d.sensor_type !== 'distance' && d.last_reading !== null && d.last_reading >= d.alert_threshold;
+            const cardTone = floodStage === 'critical'
+              ? 'border-red-500 bg-red-50/60 dark:bg-red-950/20'
+              : floodStage === 'warning'
+                ? 'border-orange-500 bg-orange-50/60 dark:bg-orange-950/20'
+                : isAlert ? 'border-[hsl(var(--severity-critical)/0.5)]' : 'border-border';
             return (
-              <Card key={d.id} className={`bg-card border-border ${isAlert ? 'border-[hsl(var(--severity-critical)/0.5)]' : ''}`}>
+              <Card key={d.id} className={`bg-card ${cardTone}`}>
                 <CardHeader className="pb-2 pt-4 px-5">
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <StatusDot status={d.status} isAlert={isAlert} />
+                    <StatusDot status={d.status} stage={floodStage} isAlert={isAlert} />
                     <DeviceIcon type={d.sensor_type} />
                     <span className="flex-1 min-w-0 truncate">{d.name}</span>
-                    {isAlert && <Badge className="status-open text-[10px] shrink-0">ALERT</Badge>}
+                    {floodStage === 'critical'
+                      ? <Badge className="bg-red-600 text-[10px] text-white shrink-0">CRITICAL · 7 FT</Badge>
+                      : floodStage === 'warning'
+                        ? <Badge className="bg-orange-500 text-[10px] text-white shrink-0">WARNING · 5 FT</Badge>
+                        : floodStage === 'uncalibrated'
+                          ? <Badge variant="outline" className="text-[10px] shrink-0">CALIBRATION NEEDED</Badge>
+                          : isAlert && <Badge className="status-open text-[10px] shrink-0">ALERT</Badge>}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="px-5 pb-4">
                   <div className="flex items-end justify-between gap-3 mb-1">
                     <div>
                       <p className="text-2xl font-bold">
-                        {d.last_reading !== null ? d.last_reading.toFixed(2) : '—'}
-                        <span className="text-sm font-normal text-muted-foreground ml-1">{d.alert_unit}</span>
+                        {floodDepth !== null ? floodDepth.toFixed(2) : d.last_reading !== null ? d.last_reading.toFixed(2) : '—'}
+                        <span className="text-sm font-normal text-muted-foreground ml-1">{floodDepth !== null ? 'ft' : d.alert_unit}</span>
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        Threshold: {d.alert_threshold} {d.alert_unit}
+                        {floodDepth !== null
+                          ? 'Warning: 5 ft · Critical: 7 ft'
+                          : floodStage === 'uncalibrated'
+                            ? 'Set the 0-ft waterline reference to enable flood alerts'
+                            : `Threshold: ${d.alert_threshold} ${d.alert_unit}`}
                         {d.last_reading_at && ` · ${format(new Date(d.last_reading_at), 'HH:mm')}`}
                       </p>
                     </div>
@@ -139,7 +197,7 @@ export default function IoTDashboard() {
                     </div>
                   </div>
                   {devReadings.length > 0 ? (
-                    <SensorChart readings={devReadings} threshold={d.alert_threshold} unit={d.alert_unit} />
+                    <SensorChart readings={devReadings} threshold={d.alert_threshold} unit={d.alert_unit} device={d} />
                   ) : (
                     <div className="h-28 flex items-center justify-center text-xs text-muted-foreground/50">
                       <Cpu className="h-4 w-4 mr-2" />No readings yet

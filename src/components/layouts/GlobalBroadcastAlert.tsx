@@ -15,6 +15,28 @@ export function GlobalBroadcastAlert() {
   const [alerts, setAlerts] = useState<Notification[]>([]);
   const [acknowledging, setAcknowledging] = useState(false);
   const hasShownLoadError = useRef(false);
+  const hasLoadedInitialAlerts = useRef(false);
+  const seenNotificationIds = useRef(new Set<string>());
+  const floodAudio = useRef<HTMLAudioElement | null>(null);
+
+  const playFloodSound = useCallback(async () => {
+    const audio = floodAudio.current ?? new Audio('/water-level-alert.mp3');
+    floodAudio.current = audio;
+    audio.preload = 'auto';
+    audio.currentTime = 0;
+    try {
+      await audio.play();
+    } catch (error) {
+      toast.info('Flood alert is displayed, but your browser blocked automatic sound. Tap “Play warning sound” to hear it.', {
+        id: 'flood-alert-audio-blocked',
+      });
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError')) {
+        toast.error('Unable to play the flood alert sound.', {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }, []);
 
   const loadAlerts = useCallback(async () => {
     if (!user || !profile) return;
@@ -22,6 +44,14 @@ export function GlobalBroadcastAlert() {
       const notifications = await getNotifications(user.id, profile.role, 0, 100, false);
       hasShownLoadError.current = false;
       const unreadBroadcasts = notifications.filter(notification => !notification.is_read);
+      const newAlerts = unreadBroadcasts.filter(notification => !seenNotificationIds.current.has(notification.id));
+      notifications.forEach(notification => seenNotificationIds.current.add(notification.id));
+      if (hasLoadedInitialAlerts.current && newAlerts.some(notification =>
+        notification.title.startsWith('Flood Warning') || notification.title.startsWith('Flood Critical')
+      )) {
+        void playFloodSound();
+      }
+      hasLoadedInitialAlerts.current = true;
       setAlerts(current => {
         const existingIds = new Set(current.map(notification => notification.id));
         return [
@@ -35,7 +65,7 @@ export function GlobalBroadcastAlert() {
         hasShownLoadError.current = true;
       }
     }
-  }, [profile, user]);
+  }, [playFloodSound, profile, user]);
 
   useEffect(() => {
     void loadAlerts();
@@ -74,11 +104,19 @@ export function GlobalBroadcastAlert() {
     }
   };
 
+  const hasCriticalFloodAlert = alerts.some(notification => notification.title.startsWith('Flood Critical'));
+  const hasWarningFloodAlert = alerts.some(notification => notification.title.startsWith('Flood Warning'));
+  const floodIconTone = hasCriticalFloodAlert
+    ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+    : hasWarningFloodAlert
+      ? 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
+      : 'bg-[hsl(var(--severity-critical)/0.12)] text-[hsl(var(--severity-critical))]';
+
   return (
     <AlertDialog open={alerts.length > 0}>
       <AlertDialogContent className="max-w-[calc(100%-2rem)] sm:max-w-lg">
         <AlertDialogHeader>
-          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--severity-critical)/0.12)] text-[hsl(var(--severity-critical))] sm:mx-0">
+          <div className={`mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full sm:mx-0 ${floodIconTone}`}>
             <AlertTriangle className="h-6 w-6" />
           </div>
           <AlertDialogTitle>Emergency Broadcast Alert</AlertDialogTitle>
@@ -87,17 +125,36 @@ export function GlobalBroadcastAlert() {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
-          {alerts.map(notification => (
-            <section key={notification.id} className="rounded-md border border-[hsl(var(--severity-critical)/0.35)] bg-[hsl(var(--severity-critical)/0.06)] p-3">
+          {alerts.map(notification => {
+            const isFloodWarning = notification.title.startsWith('Flood Warning');
+            const isFloodCritical = notification.title.startsWith('Flood Critical');
+            const floodTone = isFloodCritical
+              ? 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/30'
+              : isFloodWarning
+                ? 'border-orange-300 bg-orange-50 dark:border-orange-800 dark:bg-orange-950/30'
+                : 'border-[hsl(var(--severity-critical)/0.35)] bg-[hsl(var(--severity-critical)/0.06)]';
+            const floodTextTone = isFloodCritical
+              ? 'text-red-700 dark:text-red-300'
+              : isFloodWarning
+                ? 'text-orange-700 dark:text-orange-300'
+                : '';
+            return (
+            <section key={notification.id} className={`rounded-md border p-3 ${floodTone}`}>
               <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <h2 className="text-sm font-semibold">{notification.title}</h2>
+                <h2 className={`text-sm font-semibold ${floodTextTone}`}>{notification.title}</h2>
                 <time className="text-[11px] text-muted-foreground">
                   {format(new Date(notification.created_at), 'MMM d, h:mm a')}
                 </time>
               </div>
               <p className="whitespace-pre-wrap text-sm text-foreground/90">{notification.body}</p>
+              {(isFloodWarning || isFloodCritical) && (
+                <Button variant="outline" size="sm" className="mt-3" onClick={() => void playFloodSound()}>
+                  Play warning sound
+                </Button>
+              )}
             </section>
-          ))}
+            );
+          })}
         </div>
         <AlertDialogFooter>
           <Button className="w-full sm:w-auto" onClick={() => void acknowledgeAlerts()} disabled={acknowledging}>

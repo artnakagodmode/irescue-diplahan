@@ -1,6 +1,6 @@
 # SIM7600 SMS gateway
 
-The website queues supervisor/admin SMS broadcasts in Supabase. An ESP32 polls the `ldrrmo-api` Edge Function over Wi-Fi, sends each message through the SIM7600 with `AT+CMGS`, then acknowledges the result. The browser never accesses the modem directly, and the Supabase service-role key must never be placed on the ESP32.
+The website can queue supervisor/admin SMS broadcasts in Supabase. An ESP32 polls the `ldrrmo-api` Edge Function over Wi-Fi, sends each message through the SIM7600 with `AT+CMGS`, then acknowledges the result. The browser never accesses the modem directly, and the Supabase service-role key must never be placed on the ESP32. SMS is currently disabled until a working GSM gateway is installed and verified.
 
 ## Set up the backend
 
@@ -16,8 +16,9 @@ The website queues supervisor/admin SMS broadcasts in Supabase. An ESP32 polls t
    supabase functions deploy ldrrmo-api --no-verify-jwt
    ```
 
-3. Sign in as an administrator and register the ESP32 in **IoT Device Management**. Choose **Distance**, use centimeters, and give it a unique device code and descriptive name. The same registration and token are used for sensor uploads and SMS queue polling. Save the device token somewhere secure when it is shown; it is only shown once.
-4. Ensure the registered device is active. Set up the ESP32's Wi-Fi internet access and verify that the SIM has SMS service/credit. Use only a consenting test number for any test SMS.
+3. Keep the Edge Function secret `SMS_GATEWAY_ENABLED` unset or set to anything except `true` while the gateway is unavailable. This prevents new SMS queueing and makes device polling return an empty queue. Set it to exactly `true` only after a working gateway is installed and verified. Automatic flood SMS additionally requires `FLOOD_SMS_GATEWAY_ENABLED=true`.
+4. Sign in as an administrator and register the ESP32 in **IoT Device Management**. Choose **Distance**, use centimeters, and give it a unique device code and descriptive name. The same registration and token are used for sensor uploads and SMS queue polling. Save the device token somewhere secure when it is shown; it is only shown once.
+5. Ensure the registered device is active. Set up the ESP32's Wi-Fi internet access and verify that the SIM has SMS service/credit. Use only a consenting test number for any test SMS.
 
 ## Flash the ESP32
 
@@ -55,7 +56,7 @@ If sending fails, set `sent` to `false` and include a short `error` string. The 
 
 ## Broadcast behavior
 
-Every broadcast queues an SMS alongside its selected in-app, browser-push, or email channel for active recipients who provide a valid Philippine mobile number and explicitly opt in. New residents enter their phone number during registration and can separately check the SMS-consent box; consent defaults off. Existing users receive an in-app reminder to register a missing number or opt in, and can add or update their number on the Notifications page. Changing a phone number resets consent, and opting out cancels unclaimed messages. The gateway also rejects queued messages if consent was not active when the broadcast was created. Missing or invalid numbers are skipped and reported in the broadcast result. Titles are prepended to the SMS; the combined message is limited to 670 characters. Longer SMS may use multiple carrier-billed parts. The broadcast page reports how many messages were queued, but the queue count is not proof of cellular delivery. Actual delivery requires the registered ESP32/SIM7600 gateway to be online, powered, and provisioned with SMS service. Recipient phones need cellular signal; mobile data is not required. Carrier SMS charges may apply.
+While `SMS_GATEWAY_ENABLED` is not exactly `true`, broadcasts do not queue SMS and device polling returns no messages. SMS controls on the website show that service is unavailable. When a gateway is restored, enable the setting only after checking for stale queued messages. With the gateway enabled, broadcasts queue SMS alongside the selected in-app, browser-push, or email channel for active recipients who provide a valid Philippine mobile number and explicitly opt in. New residents enter their phone number during registration and can separately consent to SMS; consent defaults off. Changing a phone number resets consent, and opting out cancels unclaimed messages. Actual delivery requires the registered ESP32/SIM7600 gateway to be online, powered, and provisioned with SMS service. Recipient phones need cellular signal; mobile data is not required. Carrier SMS charges may apply.
 
 The HC-SR04 reports **distance from the sensor to the reflecting surface**, in centimeters. It does not directly measure water depth; as water rises, this distance gets smaller. Distance-sensor alerts do not require a zero-water calibration: a reading of **11 cm or less** triggers the warning/evacuation broadcast, and **5 cm or less** triggers the critical broadcast. Each stage is sent once until the distance rises above 11 cm, which re-arms the alerts. The optional 0-ft waterline reference in **IoT Device Management** is only used to estimate water depth in feet on sensor charts; enter the measured vertical sensor-to-water distance when the gauge reads 0 ft.
 

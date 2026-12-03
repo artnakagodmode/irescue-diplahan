@@ -68,20 +68,13 @@ export default function ResidentNotifications() {
         toast.error('Phone number saved, but your profile could not be refreshed.');
         return;
       }
-      toast.success('Phone number saved. Check the box below if you want SMS alerts.');
+      toast.success('Phone number saved. SMS delivery is currently unavailable.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save your phone number.');
     } finally {
       setSavingPhone(false);
     }
   };
-
-  const phoneIsValid = normalizePhilippineMobile(profile?.phone ?? '') !== null;
-  const smsSetupMessage = !phoneIsValid
-    ? 'Register a valid mobile number first to receive emergency SMS broadcasts.'
-    : !smsEnabled
-      ? 'Your number is saved. Opt in below if you want to receive emergency SMS broadcasts.'
-      : null;
 
   const updateSmsPreference = async (enabled: boolean) => {
     if (!user || !profile) return;
@@ -121,13 +114,6 @@ export default function ResidentNotifications() {
         <p className="text-sm text-muted-foreground mt-1">{notifs.length} alert{notifs.length !== 1 ? 's' : ''}</p>
       </div>
 
-      {smsSetupMessage && profile && (
-        <div role="status" className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <p>{smsSetupMessage}</p>
-        </div>
-      )}
-
       <Card className="bg-card border-border mb-6">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -136,6 +122,13 @@ export default function ResidentNotifications() {
           </CardTitle>
         </CardHeader>
         <CardContent>
+          <div role="status" className="mb-5 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <p>
+              SMS delivery is temporarily unavailable because the GSM gateway is disconnected. No texts will be sent.
+              {smsEnabled ? ' You can turn off your saved SMS consent below.' : ' New SMS opt-ins are paused.'}
+            </p>
+          </div>
           <div className="mb-5 space-y-2">
             <label htmlFor="sms-alert-phone" className="text-sm font-medium">
               Phone number for alerts
@@ -164,24 +157,24 @@ export default function ResidentNotifications() {
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Use a valid Philippine mobile number. Changing it resets SMS consent; save the number, then opt in again.
+              Your number stays on your profile, but cannot receive SMS while the gateway is unavailable. Changing it resets SMS consent.
             </p>
           </div>
           <div className="flex items-start gap-3">
             <Checkbox
               id="sms-alert-opt-in"
               checked={smsEnabled}
-              disabled={savingSms || savingPhone || !normalizePhilippineMobile(profile?.phone ?? '')}
+              disabled={savingSms || savingPhone || !smsEnabled}
               onCheckedChange={checked => {
                 if (checked === true || checked === false) void updateSmsPreference(checked);
               }}
             />
             <div className="space-y-1">
               <label htmlFor="sms-alert-opt-in" className="text-sm font-medium leading-none">
-                Send emergency broadcasts to my phone by SMS
+                SMS consent {smsEnabled ? 'is currently on' : 'is currently off'}
               </label>
               <p className="text-xs text-muted-foreground">
-                SMS needs cellular service, and carrier charges may apply. You can turn this off at any time.
+                You can turn off existing consent. It cannot be enabled again until SMS service is restored.
               </p>
             </div>
           </div>

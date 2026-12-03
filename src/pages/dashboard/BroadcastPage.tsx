@@ -67,16 +67,12 @@ export default function BroadcastPage() {
       ? `Email sent to ${emailDelivery.sent} of ${emailDelivery.total} active address(es).${emailDelivery.error_message ? ` ${emailDelivery.error_message}` : ''}`
       : `Email not sent. ${emailDelivery?.error_message ?? 'Email delivery status was not returned.'}`;
     const smsDelivery = data?.sms_delivery;
-    const smsNeedsAttention = !smsDelivery || !smsDelivery.queued || Boolean(smsDelivery.error_message);
-    const smsNotice = smsDelivery?.queued
-      ? `SMS queued for ${smsDelivery.queued} opted-in phone(s).${smsDelivery.error_message ? ` ${smsDelivery.error_message}` : ''}`
-      : `SMS not queued. ${smsDelivery?.error_message ?? 'No active recipients have opted in.'}`;
     if (values.channel === 'email') {
       const deliveryError = data?.status === 'failed' && !emailDelivery?.error_message
         ? ` ${data.error_message ?? 'The email broadcast could not be delivered.'}`
         : '';
-      const message = `${pushNotice} ${emailNotice} ${smsNotice}${deliveryError}`;
-      if (pushNeedsAttention || emailNeedsAttention || smsNeedsAttention || data?.status === 'failed') toast.warning(message);
+      const message = `${pushNotice} ${emailNotice}${deliveryError}`;
+      if (pushNeedsAttention || emailNeedsAttention || data?.status === 'failed') toast.warning(message);
       else toast.success(message);
       form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
       return;
@@ -84,15 +80,15 @@ export default function BroadcastPage() {
     if (values.channel === 'push') {
       const delivery = pushDelivery;
       if (data?.status === 'failed') {
-        toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'} ${emailNotice} ${smsNotice}`);
+        toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'} ${emailNotice}`);
       } else if (delivery?.failed) {
-        toast.warning(`Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${data?.error_message ?? ''} ${emailNotice} ${smsNotice}`);
+        toast.warning(`Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${data?.error_message ?? ''} ${emailNotice}`);
       } else if (delivery?.sent) {
-        const message = `Broadcast sent. Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${emailNotice} ${smsNotice}`;
-        if (smsNeedsAttention || emailNeedsAttention) toast.warning(message);
+        const message = `Broadcast sent. Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${emailNotice}`;
+        if (emailNeedsAttention) toast.warning(message);
         else toast.success(message);
       } else {
-        toast.warning(`The in-app alert was saved, but no subscribed browsers received it. ${delivery?.error_message ?? 'Users must allow notifications in their browser.'} ${emailNotice} ${smsNotice}`);
+        toast.warning(`The in-app alert was saved, but no subscribed browsers received it. ${delivery?.error_message ?? 'Users must allow notifications in their browser.'} ${emailNotice}`);
       }
       form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
       return;
@@ -103,20 +99,20 @@ export default function BroadcastPage() {
       } else if (!smsDelivery) {
         toast.warning(`SMS was requested, but the server did not return a delivery summary. Verify the backend deployment. ${pushNotice} ${emailNotice}`);
       } else if (smsDelivery?.error_message) {
-        toast.warning(`SMS queued for ${smsDelivery.queued} opted-in phone(s). ${smsDelivery.error_message} ${pushNotice} ${emailNotice}`);
+        toast.warning(`SMS was not sent. ${smsDelivery.error_message} ${pushNotice} ${emailNotice}`);
       } else {
         const message = `SMS queued for ${smsDelivery?.queued ?? 0} opted-in phone(s) for the registered GSM gateway. ${pushNotice} ${emailNotice}`;
         if (pushNeedsAttention || emailNeedsAttention) toast.warning(message);
         else toast.success(message);
       }
     } else if (data?.status === 'failed') {
-      toast.warning(`${data.error_message ?? 'The notification could not be delivered.'} ${pushNotice} ${emailNotice} ${smsNotice}`);
+      toast.warning(`${data.error_message ?? 'The notification could not be delivered.'} ${pushNotice} ${emailNotice}`);
       return;
     } else {
       const message = `${values.channel === 'in_app' && values.target_role === 'all'
         ? 'In-app alert saved for all registered accounts.'
-        : 'Notification broadcast sent'} ${pushNotice} ${emailNotice} ${smsNotice}`;
-      if (pushNeedsAttention || smsNeedsAttention || emailNeedsAttention) toast.warning(message);
+        : 'Notification broadcast sent'} ${pushNotice} ${emailNotice}`;
+      if (pushNeedsAttention || emailNeedsAttention) toast.warning(message);
       else toast.success(message);
     }
     form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
@@ -131,7 +127,7 @@ export default function BroadcastPage() {
           Broadcast Alert
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Every broadcast also sends browser push to opted-in devices in the selected audience, even when the app is closed; devices need internet access. Notifications request vibration on supported devices. Email is sent when Resend is configured, and SMS is queued for opted-in users with cellular service.
+          Every broadcast also sends browser push to opted-in devices in the selected audience, even when the app is closed; devices need internet access. Notifications request vibration on supported devices. Email is sent when Resend is configured. SMS is temporarily unavailable while the GSM gateway is disconnected.
         </p>
       </div>
 
@@ -188,7 +184,7 @@ export default function BroadcastPage() {
                       <SelectContent>
                         <SelectItem value="in_app">In-App Popup</SelectItem>
                         <SelectItem value="push">Browser Push + In-App</SelectItem>
-                        <SelectItem value="sms">SMS</SelectItem>
+                        <SelectItem value="sms" disabled>SMS (temporarily unavailable)</SelectItem>
                         <SelectItem value="email">Email</SelectItem>
                       </SelectContent>
                     </Select>
@@ -222,8 +218,8 @@ export default function BroadcastPage() {
                 </p>
               )}
               {selectedChannel === 'sms' && (
-                <p className="text-xs text-muted-foreground">
-                  SMS is queued for the registered SIM7600 gateway. Recipients need a valid Philippine mobile number and should have agreed to receive alerts; the ESP32 gateway must be online.
+                <p role="status" className="text-xs text-amber-700">
+                  SMS is paused. The disconnected GSM gateway cannot send messages.
                 </p>
               )}
               <Button type="submit" className="w-full" disabled={sending}>

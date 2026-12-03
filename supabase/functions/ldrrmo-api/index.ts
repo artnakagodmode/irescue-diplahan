@@ -610,6 +610,7 @@ async function ingestReading(request: Request): Promise<JsonRecord> {
 async function pollSmsOutbox(request: Request, url: URL): Promise<JsonRecord> {
   const code = requiredText(url.searchParams.get('device_code'), 'Device code', 48)!;
   const device = await authenticateDevice(request, code);
+  if (Deno.env.get('SMS_GATEWAY_ENABLED') !== 'true') return { messages: [] };
   const messages = await rpc<JsonRecord[]>('claim_sms_outbox', {
     p_device_id: device.id,
     p_limit: 3,
@@ -680,6 +681,13 @@ async function queueSmsNotification(
     if (!failed[0]) throw new Error('The SMS notification could not be updated.');
     return failed[0];
   };
+  if (Deno.env.get('SMS_GATEWAY_ENABLED') !== 'true') {
+    const message = 'SMS delivery is temporarily unavailable because the GSM gateway is disconnected. No SMS was queued.';
+    return {
+      notification: await failSmsNotification(message),
+      delivery: { queued: 0, skipped: 0, error_message: message },
+    };
+  }
   const audienceQuery: Record<string, string> = {
     select: 'id,phone',
     is_active: 'eq.true',

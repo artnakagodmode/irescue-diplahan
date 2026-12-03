@@ -198,28 +198,9 @@ export default function RegisterPage() {
                 )} />
               </div>
 
-              <FormField control={form.control} name="sms_alerts_enabled" render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={checked => field.onChange(checked === true)}
-                        className="mt-0.5 data-[state=checked]:border-[#89151f] data-[state=checked]:bg-[#89151f]"
-                      />
-                    </FormControl>
-                    <div>
-                      <FormLabel className="text-xs font-semibold text-slate-700">
-                        Send emergency broadcasts to me by SMS
-                      </FormLabel>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                        Optional. If selected, broadcasts may be sent to this number. Your phone needs cellular signal, and carrier charges may apply. You can opt out later.
-                      </p>
-                    </div>
-                  </div>
-                  <FormMessage />
-                </FormItem>
-              )} />
+              <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-50 p-3.5 text-xs leading-relaxed text-slate-700">
+                SMS alerts are temporarily unavailable because the GSM gateway is disconnected. New accounts will not be opted in.
+              </p>
 
               <FormField control={form.control} name="agreed" render={({ field }) => (
                 <FormItem>

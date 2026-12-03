@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
-import { RouteGuard } from '@/components/common/RouteGuard';
+import { PublicRoute, RouteGuard } from '@/components/common/RouteGuard';
 import { MainLayout } from '@/components/layouts/MainLayout';
 
 // Public pages
@@ -57,9 +57,9 @@ function Protected({ children, roles }: { children: ReactNode; roles?: UserRole[
 
 export const routes: RouteConfig[] = [
   // ── Public ──────────────────────────────────────────────────
-  { name: 'Landing', path: '/', element: <LandingPage />, public: true },
-  { name: 'Login', path: '/login', element: <LoginPage />, public: true },
-  { name: 'Register', path: '/register', element: <RegisterPage />, public: true },
+  { name: 'Landing', path: '/', element: <PublicRoute><LandingPage /></PublicRoute>, public: true },
+  { name: 'Login', path: '/login', element: <PublicRoute><LoginPage /></PublicRoute>, public: true },
+  { name: 'Register', path: '/register', element: <PublicRoute><RegisterPage /></PublicRoute>, public: true },
 
   // ── Resident Portal ─────────────────────────────────────────
   { name: 'Resident Home', path: '/resident', element: <Protected roles={RESIDENT_ROLES}><ResidentHome /></Protected> },

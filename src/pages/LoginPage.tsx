@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { signInWithPassword } from '@/lib/supabase';
 import { getProfile } from '@/lib/api';
+import { getRoleHomePath } from '@/lib/authNavigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,13 +21,6 @@ const schema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 type FormData = z.infer<typeof schema>;
-
-const roleRedirect: Record<string, string> = {
-  resident: '/resident',
-  ldrrmo_staff: '/dashboard',
-  supervisor: '/dashboard',
-  admin: '/dashboard',
-};
 
 const features = [
   { icon: TriangleAlert, title: 'Emergency Reporting', detail: 'Report incidents quickly and easily.' },
@@ -86,7 +80,7 @@ export default function LoginPage() {
       const profile = await getProfile();
       if (!profile) throw new Error('Your account profile is not available. Contact a system administrator.');
       await refreshProfile();
-      const dest = from || roleRedirect[profile.role] || '/resident';
+      const dest = from || getRoleHomePath(profile.role);
       toast.success('Welcome back!');
       navigate(dest, { replace: true });
     } catch (error) {

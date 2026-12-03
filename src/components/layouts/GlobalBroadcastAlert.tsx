@@ -17,21 +17,21 @@ export function GlobalBroadcastAlert() {
   const hasShownLoadError = useRef(false);
   const hasLoadedInitialAlerts = useRef(false);
   const seenNotificationIds = useRef(new Set<string>());
-  const floodAudio = useRef<HTMLAudioElement | null>(null);
+  const broadcastAudio = useRef<HTMLAudioElement | null>(null);
 
-  const playFloodSound = useCallback(async () => {
-    const audio = floodAudio.current ?? new Audio('/water-level-alert.mp3');
-    floodAudio.current = audio;
+  const playBroadcastSound = useCallback(async () => {
+    const audio = broadcastAudio.current ?? new Audio('/water-level-alert.mp3');
+    broadcastAudio.current = audio;
     audio.preload = 'auto';
     audio.currentTime = 0;
     try {
       await audio.play();
     } catch (error) {
-      toast.info('Flood alert is displayed, but your browser blocked automatic sound. Tap “Play warning sound” to hear it.', {
-        id: 'flood-alert-audio-blocked',
+      toast.info('The broadcast is displayed, but your browser blocked automatic sound. Tap “Play alert sound” to hear it.', {
+        id: 'broadcast-audio-blocked',
       });
       if (!(error instanceof DOMException && error.name === 'NotAllowedError')) {
-        toast.error('Unable to play the flood alert sound.', {
+        toast.error('Unable to play the broadcast alert sound.', {
           description: error instanceof Error ? error.message : String(error),
         });
       }
@@ -46,10 +46,8 @@ export function GlobalBroadcastAlert() {
       const unreadBroadcasts = notifications.filter(notification => !notification.is_read);
       const newAlerts = unreadBroadcasts.filter(notification => !seenNotificationIds.current.has(notification.id));
       notifications.forEach(notification => seenNotificationIds.current.add(notification.id));
-      if (hasLoadedInitialAlerts.current && newAlerts.some(notification =>
-        notification.title.startsWith('Flood Warning') || notification.title.startsWith('Flood Critical')
-      )) {
-        void playFloodSound();
+      if (hasLoadedInitialAlerts.current && newAlerts.length > 0) {
+        void playBroadcastSound();
       }
       hasLoadedInitialAlerts.current = true;
       setAlerts(current => {
@@ -65,7 +63,7 @@ export function GlobalBroadcastAlert() {
         hasShownLoadError.current = true;
       }
     }
-  }, [playFloodSound, profile, user]);
+  }, [playBroadcastSound, profile, user]);
 
   useEffect(() => {
     void loadAlerts();
@@ -147,11 +145,9 @@ export function GlobalBroadcastAlert() {
                 </time>
               </div>
               <p className="whitespace-pre-wrap text-sm text-foreground/90">{notification.body}</p>
-              {(isFloodWarning || isFloodCritical) && (
-                <Button variant="outline" size="sm" className="mt-3" onClick={() => void playFloodSound()}>
-                  Play warning sound
-                </Button>
-              )}
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void playBroadcastSound()}>
+                Play alert sound
+              </Button>
             </section>
             );
           })}

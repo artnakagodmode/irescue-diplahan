@@ -21,12 +21,7 @@ export function GlobalBroadcastAlert() {
     try {
       const notifications = await getNotifications(user.id, profile.role, 0, 100, false);
       hasShownLoadError.current = false;
-      const unreadBroadcasts = notifications.filter(notification =>
-        (notification.channel === 'in_app' || notification.channel === 'push')
-        && notification.target_role === null
-        && notification.target_user_id === null
-        && !notification.is_read,
-      );
+      const unreadBroadcasts = notifications.filter(notification => !notification.is_read);
       setAlerts(current => {
         const existingIds = new Set(current.map(notification => notification.id));
         return [
@@ -45,7 +40,16 @@ export function GlobalBroadcastAlert() {
   useEffect(() => {
     void loadAlerts();
     const timer = window.setInterval(() => void loadAlerts(), POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadAlerts();
+    };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [loadAlerts]);
 
   const acknowledgeAlerts = async () => {

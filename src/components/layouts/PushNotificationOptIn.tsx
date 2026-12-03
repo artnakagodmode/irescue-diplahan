@@ -64,26 +64,35 @@ export function PushNotificationOptIn() {
     }
 
     void (async () => {
+      let key: string;
       try {
-        const key = await getWebPushPublicKey();
-        if (cancelled) return;
-        setPublicKey(key);
-        if (Notification.permission === 'denied') {
-          setState('denied');
-          return;
-        }
-        if (Notification.permission === 'granted') {
-          const synced = await syncSubscription(key, false);
-          if (!cancelled) setState(synced ? 'enabled' : 'ready');
-          return;
-        }
-        setState('ready');
+        key = await getWebPushPublicKey();
       } catch (error) {
         if (!cancelled) {
-          setState(Notification.permission === 'granted' ? 'ready' : 'error');
-          toast.error(error instanceof Error ? error.message : 'Could not prepare push notifications.');
+          setState('error');
+          toast.error(error instanceof Error ? error.message : 'Could not load push notification settings.');
         }
+        return;
       }
+      if (cancelled) return;
+      setPublicKey(key);
+      if (Notification.permission === 'denied') {
+        setState('denied');
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        try {
+          const synced = await syncSubscription(key, false);
+          if (!cancelled) setState(synced ? 'enabled' : 'ready');
+        } catch (error) {
+          if (!cancelled) {
+            setState('ready');
+            toast.error(error instanceof Error ? error.message : 'Could not prepare push notifications.');
+          }
+        }
+        return;
+      }
+      setState('ready');
     })();
 
     return () => {
@@ -92,7 +101,12 @@ export function PushNotificationOptIn() {
   }, [profile, syncSubscription, user]);
 
   const enableNotifications = async () => {
-    if (!publicKey || busy) return;
+    if (busy) return;
+    if (!publicKey) {
+      setState('error');
+      toast.error('Push notifications are not configured on the server yet.');
+      return;
+    }
     setBusy(true);
     try {
       const permission = Notification.permission === 'granted'

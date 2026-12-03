@@ -1,16 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { getNotifications, markNotificationRead } from '@/lib/api';
 import { playBroadcastSound as playSound } from '@/lib/broadcastAudio';
 import type { Notification } from '@/types/index';
-import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
-import { format } from 'date-fns';
 
 const POLL_INTERVAL_MS = 15000;
 const INITIAL_ALERT_SOUND_WINDOW_MS = 2 * 60 * 1000;
+const BROADCAST_VIBRATION_PATTERN = [300, 100, 300, 100, 500];
+
+async function vibrateForForegroundBroadcast() {
+  if (document.visibilityState !== 'visible' || typeof navigator.vibrate !== 'function') return;
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.pushManager && await registration.pushManager.getSubscription()) return;
+    }
+  } catch (error) {
+    console.error('Could not check for a push subscription before vibrating.', error);
+  }
+  try {
+    navigator.vibrate(BROADCAST_VIBRATION_PATTERN);
+  } catch (error) {
+    console.error('Could not vibrate for the foreground broadcast alert.', error);
+  }
+}
 
 export function GlobalBroadcastAlert() {
   const { user, profile } = useAuth();
@@ -48,6 +66,7 @@ export function GlobalBroadcastAlert() {
         return ageMs >= 0 && ageMs <= INITIAL_ALERT_SOUND_WINDOW_MS;
       });
       if (newAlerts.length > 0 && (hasLoadedInitialAlerts.current || hasRecentAlert)) {
+        void vibrateForForegroundBroadcast();
         void playBroadcastSound();
       }
       hasLoadedInitialAlerts.current = true;

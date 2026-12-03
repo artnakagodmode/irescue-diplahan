@@ -131,7 +131,7 @@ export default function BroadcastPage() {
           Broadcast Alert
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Every broadcast also sends browser push to opted-in devices in the selected audience, even when the app is closed; devices need internet access. Email is sent when Resend is configured, and SMS is queued for opted-in users with cellular service.
+          Every broadcast also sends browser push to opted-in devices in the selected audience, even when the app is closed; devices need internet access. Notifications request vibration on supported devices. Email is sent when Resend is configured, and SMS is queued for opted-in users with cellular service.
         </p>
       </div>
 

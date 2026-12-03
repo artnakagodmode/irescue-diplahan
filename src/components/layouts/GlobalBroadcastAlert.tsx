@@ -3,12 +3,14 @@ import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { getNotifications, markNotificationRead } from '@/lib/api';
+import { playBroadcastSound as playSound } from '@/lib/broadcastAudio';
 import type { Notification } from '@/types/index';
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { format } from 'date-fns';
 
 const POLL_INTERVAL_MS = 15000;
+const INITIAL_ALERT_SOUND_WINDOW_MS = 2 * 60 * 1000;
 
 export function GlobalBroadcastAlert() {
   const { user, profile } = useAuth();
@@ -17,15 +19,10 @@ export function GlobalBroadcastAlert() {
   const hasShownLoadError = useRef(false);
   const hasLoadedInitialAlerts = useRef(false);
   const seenNotificationIds = useRef(new Set<string>());
-  const broadcastAudio = useRef<HTMLAudioElement | null>(null);
 
   const playBroadcastSound = useCallback(async () => {
-    const audio = broadcastAudio.current ?? new Audio('/water-level-alert.mp3');
-    broadcastAudio.current = audio;
-    audio.preload = 'auto';
-    audio.currentTime = 0;
     try {
-      await audio.play();
+      await playSound();
     } catch (error) {
       toast.info('The broadcast is displayed, but your browser blocked automatic sound. Tap “Play alert sound” to hear it.', {
         id: 'broadcast-audio-blocked',
@@ -46,7 +43,11 @@ export function GlobalBroadcastAlert() {
       const unreadBroadcasts = notifications.filter(notification => !notification.is_read);
       const newAlerts = unreadBroadcasts.filter(notification => !seenNotificationIds.current.has(notification.id));
       notifications.forEach(notification => seenNotificationIds.current.add(notification.id));
-      if (hasLoadedInitialAlerts.current && newAlerts.length > 0) {
+      const hasRecentAlert = newAlerts.some(notification => {
+        const ageMs = Date.now() - Date.parse(notification.created_at);
+        return ageMs >= 0 && ageMs <= INITIAL_ALERT_SOUND_WINDOW_MS;
+      });
+      if (newAlerts.length > 0 && (hasLoadedInitialAlerts.current || hasRecentAlert)) {
         void playBroadcastSound();
       }
       hasLoadedInitialAlerts.current = true;

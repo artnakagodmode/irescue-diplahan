@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom';
+import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { enableBroadcastSound, isBroadcastSoundEnabled } from '@/lib/broadcastAudio';
 import {
-  AlertTriangle, Bell, ChevronRight, FileText, Map, Phone, Shield,
+  AlertTriangle, Bell, ChevronRight, FileText, Map, Phone, Shield, Volume2,
 } from 'lucide-react';
 
 const actions = [
@@ -16,6 +19,23 @@ const actions = [
 
 export default function ResidentHome() {
   const { profile } = useAuth();
+  const [broadcastSoundEnabled, setBroadcastSoundEnabled] = useState(() => isBroadcastSoundEnabled());
+  const [enablingBroadcastSound, setEnablingBroadcastSound] = useState(false);
+
+  const enableSound = async () => {
+    setEnablingBroadcastSound(true);
+    try {
+      await enableBroadcastSound();
+      setBroadcastSoundEnabled(true);
+      toast.success('Broadcast sound enabled on this browser.');
+    } catch (error) {
+      toast.error('Could not enable broadcast sound.', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setEnablingBroadcastSound(false);
+    }
+  };
 
   return (
     <>
@@ -58,6 +78,23 @@ export default function ResidentHome() {
           <p className="text-xs font-semibold">LDRRMO Hotline</p>
           <p className="text-xs text-muted-foreground">Call: (062) 000-0000 · Text: 0900-000-0000</p>
         </div>
+      </div>
+
+      <div className="mb-8 flex flex-col gap-3 rounded border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div>
+            <p className="text-xs font-semibold">Broadcast sound</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {broadcastSoundEnabled
+                ? 'Sound tested. Keep this page open for custom broadcast audio; your browser may still require tapping Play alert sound on an alert.'
+                : 'Tap to test the supplied sound and allow automatic audio for new broadcasts while this page is open.'}
+            </p>
+          </div>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={() => void enableSound()} disabled={enablingBroadcastSound}>
+          {enablingBroadcastSound ? 'Playing…' : broadcastSoundEnabled ? 'Test sound' : 'Enable sound'}
+        </Button>
       </div>
 
       {/* Navigation cards */}

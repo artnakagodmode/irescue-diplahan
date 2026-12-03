@@ -1,3 +1,13 @@
+import {
+  ApplicationServer,
+  exportApplicationServerKey,
+  importVapidKeys,
+  PushMessageError,
+  Urgency,
+  type ExportedVapidKeys,
+  type PushSubscription as WebPushSubscription,
+} from 'jsr:@negrel/webpush@0.5.0';
+
 type JsonRecord = Record<string, unknown>;
 type Role = 'resident' | 'ldrrmo_staff' | 'supervisor' | 'admin';
 type ApiUser = {
@@ -678,12 +688,269 @@ async function queueSmsNotification(notification: JsonRecord, targetRole: Role |
   return queued;
 }
 
+function isVapidJwk(value: unknown, privateKey: boolean): value is JsonWebKey {
+  if (typeof value !== 'object' || value === null) return false;
+  const key = value as JsonRecord;
+  return key.kty === 'EC'
+    && key.crv === 'P-256'
+    && typeof key.x === 'string'
+    && typeof key.y === 'string'
+    && (!privateKey || typeof key.d === 'string');
+}
+
+function readVapidKeys(): ExportedVapidKeys {
+  const raw = Deno.env.get('WEBPUSH_VAPID_KEYS');
+  if (!raw) throw new ApiError('Web Push VAPID keys are not configured.', 503);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new ApiError('Web Push VAPID key configuration is invalid.', 503);
+  }
+  if (
+    typeof parsed !== 'object'
+    || parsed === null
+  ) {
+    throw new ApiError('Web Push VAPID key configuration is invalid.', 503);
+  }
+  const parsedKeys = parsed as JsonRecord;
+  const publicKey = parsedKeys.publicKey;
+  const privateKey = parsedKeys.privateKey;
+  if (
+    !isVapidJwk(publicKey, false)
+    || !isVapidJwk(privateKey, true)
+    || publicKey.x !== privateKey.x
+    || publicKey.y !== privateKey.y
+  ) {
+    throw new ApiError('Web Push VAPID key configuration is invalid.', 503);
+  }
+  return {
+    publicKey,
+    privateKey,
+  };
+}
+
+async function getWebPushPublicKey(): Promise<string> {
+  return exportApplicationServerKey(await importVapidKeys(readVapidKeys()));
+}
+
+async function createWebPushServer(): Promise<ApplicationServer> {
+  const contactInformation = Deno.env.get('WEBPUSH_CONTACT')?.trim();
+  if (!contactInformation || !/^(mailto:|https:\/\/)/i.test(contactInformation)) {
+    throw new ApiError('Web Push contact information is not configured with a valid mailto: or HTTPS URI.', 503);
+  }
+  return ApplicationServer.new({
+    contactInformation,
+    vapidKeys: await importVapidKeys(readVapidKeys()),
+  });
+}
+
+function isAllowedPushEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:'
+      && !url.username
+      && !url.password
+      && (!url.port || url.port === '443')
+      && (
+        host === 'fcm.googleapis.com'
+        || host === 'web.push.apple.com'
+        || host === 'push.services.mozilla.com'
+        || host.endsWith('.push.services.mozilla.com')
+      );
+  } catch {
+    return false;
+  }
+}
+
+async function savePushSubscription(request: Request, actor: Actor): Promise<JsonRecord> {
+  const body = await readJsonBody(request);
+  const subscription = body.subscription;
+  if (typeof subscription !== 'object' || subscription === null) {
+    throw new ApiError('A browser push subscription is required.');
+  }
+  const subscriptionRecord = subscription as JsonRecord;
+  const endpoint = requiredText(subscriptionRecord.endpoint, 'Push endpoint', 2048)!;
+  if (!isAllowedPushEndpoint(endpoint)) throw new ApiError('The push service endpoint is not supported.');
+  const keys = subscriptionRecord.keys;
+  if (typeof keys !== 'object' || keys === null) throw new ApiError('Push encryption keys are required.');
+  const keyRecord = keys as JsonRecord;
+  const p256dh = requiredText(keyRecord.p256dh, 'Push public key', 200)!;
+  const auth = requiredText(keyRecord.auth, 'Push authentication key', 100)!;
+  if (!/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,100}$/.test(auth)) {
+    throw new ApiError('The browser push subscription keys are invalid.');
+  }
+
+  await supabaseRequest<null>('rest/v1/push_subscriptions', {
+    method: 'POST',
+    query: { on_conflict: 'endpoint' },
+    body: { user_id: actor.profile.id, endpoint, p256dh, auth, updated_at: new Date().toISOString() },
+    prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+  return { saved: true };
+}
+
+async function removePushSubscription(request: Request, actor: Actor): Promise<JsonRecord> {
+  const body = await readJsonBody(request);
+  const endpoint = requiredText(body.endpoint, 'Push endpoint', 2048)!;
+  if (!isAllowedPushEndpoint(endpoint)) throw new ApiError('The push service endpoint is not supported.');
+  await supabaseRequest<null>('rest/v1/push_subscriptions', {
+    method: 'DELETE',
+    query: { user_id: `eq.${actor.profile.id}`, endpoint: `eq.${endpoint}` },
+  });
+  return { removed: true };
+}
+
+function makePushPayload(notification: JsonRecord): string {
+  let body = String(notification.body);
+  const encode = () => JSON.stringify({
+    notification_id: notification.id,
+    title: notification.title,
+    body,
+    url: '/dashboard',
+  });
+  const encoder = new TextEncoder();
+  while (encoder.encode(encode()).length > 3500 && body.length > 0) {
+    body = Array.from(body).slice(0, Math.max(0, Math.floor(Array.from(body).length * 0.8))).join('');
+  }
+  return encode();
+}
+
+type PushDeliverySummary = {
+  configured: boolean;
+  total: number;
+  sent: number;
+  failed: number;
+  error_message?: string;
+};
+
+async function sendPushNotification(
+  notification: JsonRecord,
+  targetRole: Role | null,
+  targetUserId: string | null,
+): Promise<PushDeliverySummary> {
+  let applicationServer: ApplicationServer;
+  try {
+    applicationServer = await createWebPushServer();
+  } catch (error) {
+    const message = error instanceof ApiError ? error.message : 'Web Push could not be initialized.';
+    console.error('[LDRRMO Web Push]', message);
+    return { configured: false, total: 0, sent: 0, failed: 0, error_message: message };
+  }
+
+  const subscriptionQuery: Record<string, string> = {
+    select: 'id,user_id,endpoint,p256dh,auth',
+    order: 'id.asc',
+  };
+  const subscriptions: JsonRecord[] = [];
+  const recipientQuery: Record<string, string> = {
+    select: 'id',
+    is_active: 'eq.true',
+    order: 'id.asc',
+  };
+  if (targetUserId) recipientQuery.id = `eq.${targetUserId}`;
+  if (targetRole) recipientQuery.role = `eq.${targetRole}`;
+  const recipientIds: string[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const recipients = await rows<JsonRecord>('profiles', {
+      ...recipientQuery,
+      limit: '500',
+      offset: String(offset),
+    });
+    recipientIds.push(...recipients.map(profile => String(profile.id)).filter(id => /^\d+$/.test(id)));
+    if (recipients.length < 500) break;
+  }
+  if (recipientIds.length === 0) {
+    return { configured: true, total: 0, sent: 0, failed: 0, error_message: 'No active users in this audience have enabled push notifications.' };
+  }
+  for (let idOffset = 0; idOffset < recipientIds.length; idOffset += 100) {
+    const userIds = recipientIds.slice(idOffset, idOffset + 100);
+    for (let offset = 0; ; offset += 500) {
+      const page = await rows<JsonRecord>('push_subscriptions', {
+        ...subscriptionQuery,
+        user_id: `in.(${userIds.join(',')})`,
+        limit: '500',
+        offset: String(offset),
+      });
+      subscriptions.push(...page);
+      if (page.length < 500) break;
+    }
+  }
+  if (subscriptions.length === 0) {
+    return { configured: true, total: 0, sent: 0, failed: 0, error_message: 'No users in this audience have enabled push notifications.' };
+  }
+
+  const payload = makePushPayload(notification);
+  let sent = 0;
+  let failed = 0;
+  for (let offset = 0; offset < subscriptions.length; offset += 25) {
+    const batch = subscriptions.slice(offset, offset + 25);
+    const outcomes = await Promise.all(batch.map(async subscription => {
+      if (!isAllowedPushEndpoint(String(subscription.endpoint))) {
+        console.error('[LDRRMO Web Push] Refused an unsupported push endpoint.');
+        return 'failed';
+      }
+      const pushSubscription: WebPushSubscription = {
+        endpoint: String(subscription.endpoint),
+        keys: {
+          p256dh: String(subscription.p256dh),
+          auth: String(subscription.auth),
+        },
+      };
+      try {
+        await applicationServer.subscribe(pushSubscription).pushTextMessage(payload, {
+          ttl: 86400,
+          urgency: Urgency.High,
+          topic: `b${String(notification.id)}`.slice(0, 32),
+        });
+        return 'sent';
+      } catch (error) {
+        if (error instanceof PushMessageError && error.isGone()) {
+          try {
+            await supabaseRequest<null>('rest/v1/push_subscriptions', {
+              method: 'DELETE',
+              query: { id: `eq.${subscription.id}` },
+            });
+          } catch {
+            console.error('[LDRRMO Web Push] Could not remove an expired subscription.');
+          }
+        }
+        console.error(
+          '[LDRRMO Web Push] Delivery failed.',
+          error instanceof PushMessageError ? `HTTP ${error.response.status}` : 'Unexpected delivery error.',
+        );
+        return 'failed';
+      }
+    }));
+    sent += outcomes.filter(outcome => outcome === 'sent').length;
+    failed += outcomes.filter(outcome => outcome === 'failed').length;
+  }
+
+  return {
+    configured: true,
+    total: subscriptions.length,
+    sent,
+    failed,
+    ...(failed > 0 ? { error_message: `Push was not delivered to ${failed} subscribed device(s).` } : {}),
+  };
+}
+
 async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ value: unknown; status?: number }> {
   const action = url.searchParams.get('action') ?? '';
   const method = request.method.toUpperCase();
   const id = () => validId(url.searchParams.get('id'));
 
   if (action === 'session' && method === 'GET') return { value: { authenticated: true, user: actor.profile } };
+  if (action === 'push-config' && method === 'GET') {
+    return { value: { public_key: await getWebPushPublicKey() } };
+  }
+  if (action === 'push-subscription' && method === 'POST') {
+    return { value: await savePushSubscription(request, actor), status: 201 };
+  }
+  if (action === 'push-unsubscribe' && method === 'POST') {
+    return { value: await removePushSubscription(request, actor) };
+  }
   if (action === 'profile' && method === 'GET') {
     const profile = await one<JsonRecord>('profiles', {
       select: 'id,email,full_name,phone,address,role,is_active,avatar_url,created_at,updated_at',
@@ -1074,14 +1341,16 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       : [];
     const readIds = new Set(reads.map(read => Number(read.notification_id)));
     const result = visible.map(notification => ({ ...notification, is_read: readIds.has(Number(notification.id)) }));
-    for (const notification of visible) {
-      if (!readIds.has(Number(notification.id))) {
-        await supabaseRequest('rest/v1/notification_reads', {
-          method: 'POST',
-          query: { on_conflict: 'notification_id,user_id' },
-          body: { notification_id: notification.id, user_id: actor.profile.id },
-          prefer: 'resolution=ignore-duplicates,return=minimal',
-        });
+    if (url.searchParams.get('mark_read') !== 'false') {
+      for (const notification of visible) {
+        if (!readIds.has(Number(notification.id))) {
+          await supabaseRequest('rest/v1/notification_reads', {
+            method: 'POST',
+            query: { on_conflict: 'notification_id,user_id' },
+            body: { notification_id: notification.id, user_id: actor.profile.id },
+            prefer: 'resolution=ignore-duplicates,return=minimal',
+          });
+        }
       }
     }
     return { value: result };
@@ -1125,24 +1394,56 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       throw new ApiError('SMS alerts must be 670 characters or fewer, including the title.');
     }
     const isInApp = channel === 'in_app';
+    const isPush = channel === 'push';
     const notification = await insert<JsonRecord>('notifications', {
       title,
       body: message,
       channel,
-      status: isInApp || channel === 'sms' ? (isInApp ? 'sent' : 'pending') : 'failed',
+      status: isInApp ? 'sent' : channel === 'sms' || isPush ? 'pending' : 'failed',
       target_role: targetRole,
       target_user_id: targetUserId,
       sent_by: actor.profile.id,
-      error_message: isInApp || channel === 'sms' ? null : `No ${channel.toUpperCase()} delivery provider is configured.`,
+      error_message: isInApp || channel === 'sms' || isPush ? null : `No ${channel.toUpperCase()} delivery provider is configured.`,
       sent_at: isInApp ? new Date().toISOString() : null,
     });
-    const result = channel === 'sms'
-      ? await queueSmsNotification(notification, targetRole, targetUserId)
-      : notification;
+    let result = notification;
+    let pushDelivery: PushDeliverySummary | undefined;
+    if (channel === 'sms') {
+      result = await queueSmsNotification(notification, targetRole, targetUserId);
+    } else if (isPush) {
+      try {
+        pushDelivery = await sendPushNotification(notification, targetRole, targetUserId);
+      } catch {
+        console.error('[LDRRMO Web Push] Could not complete recipient lookup.');
+        pushDelivery = {
+          configured: true,
+          total: 0,
+          sent: 0,
+          failed: 0,
+          error_message: 'Push delivery could not be completed because the recipient list could not be loaded.',
+        };
+      }
+      const pushSent = pushDelivery.sent > 0;
+      const deliveryError = pushSent
+        ? pushDelivery.failed > 0
+          ? `Push was not delivered to ${pushDelivery.failed} of ${pushDelivery.total} subscribed device(s).`
+          : null
+        : pushDelivery.error_message ?? 'No opted-in devices received the push notification.';
+      const updated = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
+        status: pushSent ? 'sent' : 'failed',
+        sent_at: pushSent ? new Date().toISOString() : null,
+        error_message: deliveryError,
+      });
+      if (!updated[0]) throw new Error('The push notification delivery status could not be saved.');
+      result = updated[0];
+    }
     await audit(actor.profile.id, 'notification_dispatched', 'notifications', Number(notification.id), {
       channel, status: result.status,
     });
-    return { value: result, status: 201 };
+    return {
+      value: { ...result, ...(pushDelivery ? { push_delivery: pushDelivery } : {}) },
+      status: 201,
+    };
   }
   if (action === 'caller-logs' && method === 'GET') {
     requireRole(actor, STAFF);

@@ -154,16 +154,33 @@ export async function getSensorReadings(deviceId: string, limit = 50): Promise<S
   try { return await apiRequest('sensor-readings', {}, { device_id: deviceId, limit: String(limit) }); } catch { return []; }
 }
 
-export async function getNotifications(_userId: string, _role: string, page = 0, pageSize = 30): Promise<Notification[]> {
-  try { return await apiRequest('notifications', {}, { page: String(page + 1), per_page: String(pageSize) }); } catch { return []; }
+export async function getNotifications(_userId: string, _role: string, page = 0, pageSize = 30, markRead = true): Promise<Notification[]> {
+  return apiRequest('notifications', {}, {
+    page: String(page + 1),
+    per_page: String(pageSize),
+    mark_read: String(markRead),
+  });
 }
 export async function markNotificationRead(id: string) {
   return result(apiRequest('notification-read', { method: 'POST', body: JSON.stringify({ notification_id: id }) }));
 }
+export async function getWebPushPublicKey(): Promise<string> {
+  const data = await apiRequest<{ public_key: string }>('push-config');
+  return data.public_key;
+}
+export async function savePushSubscription(subscription: PushSubscriptionJSON) {
+  return result(apiRequest('push-subscription', {
+    method: 'POST',
+    body: JSON.stringify({ subscription }),
+  }));
+}
 export async function dispatchNotification(payload: {
   title: string; body: string; channel?: string; target_role?: string | null; target_user_id?: string | null;
 }) {
-  return result(apiRequest<Notification>('notifications', { method: 'POST', body: JSON.stringify(payload) }));
+  return result(apiRequest<Notification & { push_delivery?: { configured: boolean; total: number; sent: number; failed: number; error_message?: string } }>(
+    'notifications',
+    { method: 'POST', body: JSON.stringify(payload) },
+  ));
 }
 
 export async function getCallerLogs(page = 0, pageSize = 50): Promise<CallerLog[]> {

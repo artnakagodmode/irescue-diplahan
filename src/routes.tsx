@@ -21,7 +21,6 @@ import ResidentNotifications from '@/pages/resident/ResidentNotifications';
 import OperationsCenter from '@/pages/dashboard/OperationsCenter';
 import DashboardMap from '@/pages/dashboard/DashboardMap';
 import IncomingReports from '@/pages/dashboard/IncomingReports';
-import CallerLogPage from '@/pages/dashboard/CallerLogPage';
 import IoTDashboard from '@/pages/dashboard/IoTDashboard';
 import EvacuationManagement from '@/pages/dashboard/EvacuationManagement';
 import BroadcastPage from '@/pages/dashboard/BroadcastPage';
@@ -74,7 +73,6 @@ export const routes: RouteConfig[] = [
   { name: 'Operations Center', path: '/dashboard', element: <Protected roles={STAFF_ROLES}><OperationsCenter /></Protected> },
   { name: 'Dashboard Map', path: '/dashboard/map', element: <Protected roles={STAFF_ROLES}><DashboardMap /></Protected> },
   { name: 'Incoming Reports', path: '/dashboard/reports', element: <Protected roles={STAFF_ROLES}><IncomingReports /></Protected> },
-  { name: 'Caller Log', path: '/dashboard/caller-log', element: <Protected roles={STAFF_ROLES}><CallerLogPage /></Protected> },
   { name: 'IoT Dashboard', path: '/dashboard/iot', element: <Protected roles={STAFF_ROLES}><IoTDashboard /></Protected> },
   { name: 'Evacuation Mgmt', path: '/dashboard/evacuation', element: <Protected roles={SUPERVISOR_ROLES}><EvacuationManagement /></Protected> },
   { name: 'Broadcast Alert', path: '/dashboard/broadcast', element: <Protected roles={SUPERVISOR_ROLES}><BroadcastPage /></Protected> },

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Bell, AlertTriangle, Radio } from 'lucide-react';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 
 export default function ResidentNotifications() {
   const { user, profile } = useAuth();
@@ -15,8 +16,11 @@ export default function ResidentNotifications() {
 
   const load = () => {
     if (!user || !profile) return;
-    getNotifications(user.id, profile.role, 0, 50).then(data => {
+    getNotifications(user.id, profile.role, 0, 50, false).then(data => {
       setNotifs(data);
+      setLoading(false);
+    }).catch(error => {
+      toast.error(error instanceof Error ? error.message : 'Could not load notifications.');
       setLoading(false);
     });
   };

@@ -1,6 +1,6 @@
 import {
   Activity, AlertTriangle, BarChart2, Bell, BookOpen, ChevronRight, Cpu, FileText, Home,
-  LayoutDashboard, LogOut, Map, Menu, Phone, Radio, Settings, Shield, Users, Volume2, X,
+  LayoutDashboard, LogOut, Map, Menu, Radio, Settings, Shield, Users, Volume2, X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useIncidentAlerts } from '@/contexts/IncidentAlertContext';
+import { GlobalBroadcastAlert } from '@/components/layouts/GlobalBroadcastAlert';
+import { PushNotificationOptIn } from '@/components/layouts/PushNotificationOptIn';
 import { cn } from '@/lib/utils';
 import type { UserRole } from '@/types/index';
 
@@ -31,7 +33,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Map View', href: '/dashboard/map', icon: Map, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Emergency Reports', href: '/dashboard/reports', icon: FileText, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
-  { label: 'Incident Records', href: '/dashboard/caller-log', icon: Phone, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Flood Monitoring', href: '/dashboard/iot', icon: Activity, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Evacuation Centers', href: '/dashboard/evacuation', icon: Shield, roles: ['supervisor', 'admin'] },
   { label: 'Broadcast Alert', href: '/dashboard/broadcast', icon: Radio, roles: ['supervisor', 'admin'] },
@@ -168,6 +169,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="dashboard-theme flex min-h-screen w-full flex-col bg-background">
+      <GlobalBroadcastAlert />
+      <PushNotificationOptIn />
       <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-[#74151d] px-3 text-white shadow-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="md:hidden">

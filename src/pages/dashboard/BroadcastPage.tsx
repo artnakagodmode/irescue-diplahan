@@ -31,9 +31,10 @@ export default function BroadcastPage() {
   const [sending, setSending] = useState(false);
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { channel: 'in_app', target_role: 'all' },
+    defaultValues: { channel: 'push', target_role: 'all' },
   });
   const selectedChannel = form.watch('channel');
+  const selectedAudience = form.watch('target_role');
 
   const applyTemplate = (t: typeof QUICK_TEMPLATES[0]) => {
     form.setValue('title', t.title);
@@ -50,6 +51,20 @@ export default function BroadcastPage() {
     });
     setSending(false);
     if (error) { toast.error(error.message); return; }
+    if (values.channel === 'push') {
+      const delivery = data?.push_delivery;
+      if (data?.status === 'failed') {
+        toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'}`);
+      } else if (delivery?.failed) {
+        toast.warning(`Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${data?.error_message ?? ''}`);
+      } else if (delivery?.sent) {
+        toast.success(`Broadcast sent. Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices.`);
+      } else {
+        toast.warning(`The in-app alert was saved, but no subscribed browsers received it. ${delivery?.error_message ?? 'Users must allow notifications in their browser.'}`);
+      }
+      form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
+      return;
+    }
     if (data?.status === 'failed') {
       toast.warning(data.error_message ?? 'The notification could not be delivered.');
       return;
@@ -61,9 +76,13 @@ export default function BroadcastPage() {
         toast.success('SMS broadcast queued for the registered GSM gateway.');
       }
     } else {
-      toast.success('Notification broadcast sent');
+      toast.success(
+        values.channel === 'in_app' && values.target_role === 'all'
+          ? 'In-app alert sent to all registered accounts.'
+          : 'Notification broadcast sent',
+      );
     }
-    form.reset({ channel: 'in_app', target_role: 'all', title: '', body: '' });
+    form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
   };
 
   return (
@@ -130,8 +149,8 @@ export default function BroadcastPage() {
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
                       <SelectContent>
-                        <SelectItem value="in_app">In-App</SelectItem>
-                        <SelectItem value="push">Push + In-App</SelectItem>
+                        <SelectItem value="in_app">In-App Popup</SelectItem>
+                        <SelectItem value="push">Browser Push + In-App</SelectItem>
                         <SelectItem value="sms">SMS</SelectItem>
                         <SelectItem value="email">Email</SelectItem>
                       </SelectContent>
@@ -144,7 +163,7 @@ export default function BroadcastPage() {
                     <Select onValueChange={field.onChange} value={field.value}>
                       <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
                       <SelectContent>
-                        <SelectItem value="all">All Users</SelectItem>
+                        <SelectItem value="all">All Registered Users</SelectItem>
                         <SelectItem value="resident">Residents Only</SelectItem>
                         <SelectItem value="ldrrmo_staff">LDRRMO Staff</SelectItem>
                         <SelectItem value="supervisor">Supervisors</SelectItem>
@@ -153,6 +172,18 @@ export default function BroadcastPage() {
                   </FormItem>
                 )} />
               </div>
+              {selectedChannel === 'in_app' && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedAudience === 'all'
+                    ? 'This alert pops up for signed-in users and stays pending for users who sign in later, until they acknowledge it.'
+                    : 'This alert pops up for signed-in users in the selected role and stays pending for them until they acknowledge it.'}
+                </p>
+              )}
+              {selectedChannel === 'push' && (
+                <p className="text-xs text-muted-foreground">
+                  The alert is saved in the app for all selected users. Chrome and other supported browsers can show a device notification after the user allows it; Android and desktop do not need the PWA installed. iPhone and iPad users must add it to the Home Screen. Users who have not opted in can still see the in-app alert when they return.
+                </p>
+              )}
               {selectedChannel === 'sms' && (
                 <p className="text-xs text-muted-foreground">
                   SMS is queued for the registered SIM7600 gateway. Recipients need a valid Philippine mobile number and should have agreed to receive alerts; the ESP32 gateway must be online.

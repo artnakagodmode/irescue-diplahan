@@ -139,6 +139,7 @@ export interface Notification {
   status: NotificationStatus;
   target_role: UserRole | null;
   target_user_id: string | null;
+  is_read: boolean;
   sent_by: string | null;
   error_message: string | null;
   created_at: string;

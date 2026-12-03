@@ -3,7 +3,7 @@
  * Provides an offline fallback for the SPA shell and cache-first static assets.
  */
 
-const CACHE_NAME = 'ldrrmo-v2';
+const CACHE_NAME = 'ldrrmo-v3';
 
 const STATIC_URLS = [
   '/',
@@ -68,4 +68,38 @@ self.addEventListener('fetch', (event) => {
       )
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data?.json() ?? {};
+  } catch {
+    payload = { body: event.data?.text() ?? '' };
+  }
+  const title = typeof payload.title === 'string' ? payload.title : 'LDRRMO Emergency Alert';
+  const body = typeof payload.body === 'string' ? payload.body : 'A new emergency broadcast is available.';
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: '/icons/app-icon-192.png',
+    badge: '/icons/app-icon-192.png',
+    tag: `broadcast-${payload.notification_id ?? Date.now()}`,
+    data: { url: '/dashboard' },
+    renotify: true,
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = new URL(event.notification.data?.url ?? '/dashboard', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
+      const client = windowClients[0];
+      if (client) {
+        const navigatedClient = await client.navigate(targetUrl);
+        return (navigatedClient ?? client).focus();
+      }
+      return self.clients.openWindow(targetUrl);
+    }),
+  );
 });

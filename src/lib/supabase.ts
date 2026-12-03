@@ -149,6 +149,7 @@ export async function signUpResident(input: {
   full_name: string;
   phone: string;
   address: string;
+  sms_alerts_enabled: boolean;
 }): Promise<{ session: AuthSession | null }> {
   const result = await authRequest<AuthResult>('signup', {
     email: input.email,
@@ -157,6 +158,7 @@ export async function signUpResident(input: {
       full_name: input.full_name,
       phone: input.phone,
       address: input.address,
+      sms_alerts_enabled: input.sms_alerts_enabled,
     },
   });
   return {

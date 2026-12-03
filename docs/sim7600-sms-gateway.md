@@ -7,6 +7,8 @@ The website queues supervisor/admin SMS broadcasts in Supabase. An ESP32 polls t
 1. Apply these migrations after the initial schema, in order:
    - `supabase/migrations/20261202000000_sms_outbox.sql`
    - `supabase/migrations/20261202010000_add_distance_sensor_type.sql`
+   - `supabase/migrations/20261203000000_push_subscriptions.sql`
+   - `supabase/migrations/20261203010000_sms_alert_opt_in.sql`
 2. Deploy the updated function:
 
    ```sh
@@ -14,7 +16,7 @@ The website queues supervisor/admin SMS broadcasts in Supabase. An ESP32 polls t
    ```
 
 3. Sign in as an administrator and register the ESP32 in **IoT Device Management**. Choose **Distance**, use centimeters, and give it a unique device code and descriptive name. The same registration and token are used for sensor uploads and SMS queue polling. Save the device token somewhere secure when it is shown; it is only shown once.
-4. Ensure the registered device is active. Set up the ESP32's Wi-Fi internet access and verify that the SIM has SMS service/credit and the SIM7600 can send a test SMS.
+4. Ensure the registered device is active. Set up the ESP32's Wi-Fi internet access and verify that the SIM has SMS service/credit. Use only a consenting test number for any test SMS.
 
 ## Flash the ESP32
 
@@ -22,9 +24,10 @@ The starter sketch is in `hardware/sim7600-sms-gateway/sim7600-sms-gateway.ino`.
 
 1. In Arduino IDE, install the Espressif ESP32 board support and ArduinoJson 7.
 2. Make a local copy of `secrets.h.example` named `secrets.h` in the same folder. Set the Wi-Fi name/password, public Supabase anon key, and registered device code/token. Use only the public anon key here, never the service-role key. `secrets.h` is ignored by Git; do not share or commit it. The Supabase URL and Google Trust Services root certificate are already set in the example.
-3. Use **ESP32 Dev Module** as the board. Connect HC-SR04 TRIG to GPIO25 and its level-shifted ECHO output to GPIO26. Connect SIM7600 TX to ESP32 GPIO16 (RX), SIM7600 RX to ESP32 GPIO17 (TX), and share ground. The modem UART uses 115200 baud.
-4. Power the SIM7600 using the supply specified for its carrier board; do not assume the ESP32 3.3 V output or a breadboard can provide the modem's peak current. Check the carrier's UART voltage requirements before wiring. Keep the HC-SR04 ECHO level shifter/divider in place; ESP32 GPIO is not 5 V tolerant.
-5. Upload the sketch and open Serial Monitor at 115200 baud. The ESP32 connects to Wi-Fi, synchronizes its clock for TLS, uploads a distance reading every 15 seconds, and polls/sends/acknowledges SMS jobs every ten seconds.
+3. Use **ESP32 Dev Module** as the board. Connect HC-SR04 TRIG to GPIO25 and its level-shifted ECHO output to GPIO26. For SMS gateway use, connect SIM7600 TX to ESP32 GPIO16 (RX), SIM7600 RX to ESP32 GPIO17 (TX), and share ground. The modem UART uses 115200 baud.
+4. For SMS gateway use, power the SIM7600 using the supply specified for its carrier board; do not assume the ESP32 3.3 V output or a breadboard can provide the modem's peak current. Check the carrier's UART voltage requirements before wiring. Keep the HC-SR04 ECHO level shifter/divider in place; ESP32 GPIO is not 5 V tolerant.
+5. For sensor-only testing, leave `ENABLE_SMS_GATEWAY` set to `false` in the sketch. This prevents modem initialization and SMS queue polling while distance readings are tested. Set it to `true` only after the modem is wired and powered safely and the SMS queue is confirmed empty.
+6. Upload the sketch and open Serial Monitor at 115200 baud. The ESP32 connects to Wi-Fi, synchronizes its clock for TLS, and uploads a distance reading every 15 seconds. SMS polling runs every ten seconds only when `ENABLE_SMS_GATEWAY` is `true`.
 
 ## Device API
 
@@ -51,7 +54,7 @@ If sending fails, set `sent` to `false` and include a short `error` string. The 
 
 ## Broadcast behavior
 
-Choosing **SMS** on the broadcast page creates one outbox job for each active recipient with a Philippine mobile number (formats such as `09xxxxxxxxx` and `+639xxxxxxxxx` are accepted). Numbers that are missing or invalid are skipped and reported in the notification. The app does not currently record SMS consent; only send production alerts to recipients who agreed to receive them. Titles are prepended to the SMS; the combined message is limited to 670 characters to bound Unicode multipart length. Long texts may use multiple carrier-billed SMS parts. A broadcast remains pending until all gateway jobs finish; partial delivery failures are shown in notification status.
+Every broadcast queues an SMS alongside its selected in-app, browser-push, or email channel for active recipients who provide a valid Philippine mobile number and explicitly opt in. New residents enter their phone number during registration and can separately check the SMS-consent box; consent defaults off. Existing users receive an in-app reminder to register a missing number or opt in, and can add or update their number on the Notifications page. Changing a phone number resets consent, and opting out cancels unclaimed messages. The gateway also rejects queued messages if consent was not active when the broadcast was created. Missing or invalid numbers are skipped and reported in the broadcast result. Titles are prepended to the SMS; the combined message is limited to 670 characters. Longer SMS may use multiple carrier-billed parts. The broadcast page reports how many messages were queued, but the queue count is not proof of cellular delivery. Actual delivery requires the registered ESP32/SIM7600 gateway to be online, powered, and provisioned with SMS service. Recipient phones need cellular signal; mobile data is not required. Carrier SMS charges may apply.
 
 The HC-SR04 reports **distance from the sensor to the reflecting surface**, in centimeters. It does not directly measure water depth. The current backend threshold rule alerts when a reading is greater than or equal to the threshold, so do not treat raw distance as flood depth. To generate meaningful rising-water alerts, calibrate the sensor's mounting height and convert distance to water height before choosing an alert threshold.
 

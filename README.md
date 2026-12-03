@@ -144,6 +144,6 @@ Features that require attention or another service:
 
 - Browser GPS requires device permission. Address lookup (Photon) and map tiles (OpenStreetMap/Esri) use external providers and depend on their availability and terms.
 - Flood and distance readings require actual registered hardware or a trusted gateway; the ESP32/SIM7600 starter sketch posts raw ultrasonic distance readings every 15 seconds. Protect device tokens.
-- In-app notifications are stored and shown in the app. SMS broadcasts can be queued for a registered GSM gateway; configure and flash the provided ESP32 sketch to poll the queue and send/acknowledge texts through the SIM7600 before SMS delivery is operational. See the [SIM7600 SMS gateway guide](./docs/sim7600-sms-gateway.md). Email and push delivery are not configured.
+- Broadcasts are stored in the app and queued for browser push and SMS to users who opt in. SMS needs cellular signal on recipient phones and a configured, online GSM gateway; it does not require recipient mobile data. See the [SIM7600 SMS gateway guide](./docs/sim7600-sms-gateway.md). Email delivery is not configured.
 - The existing offline queue hook is not wired into the report submission flow; offline emergency submissions are not currently guaranteed.
 - Live Auth, RLS, Storage, Edge Function, import, and Render deployment tests require your Supabase/Render projects and were not run here.

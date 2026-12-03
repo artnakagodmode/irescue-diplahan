@@ -1,18 +1,33 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { getNotifications } from '@/lib/api';
+import { getNotifications, updateProfile } from '@/lib/api';
 import type { Notification } from '@/types/index';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Bell, AlertTriangle, Radio } from 'lucide-react';
+import { Bell, AlertTriangle, Radio, Smartphone } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { normalizePhilippineMobile } from '@/lib/phone';
 
 export default function ResidentNotifications() {
-  const { user, profile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [smsEnabled, setSmsEnabled] = useState(profile?.sms_alerts_enabled ?? false);
+  const [savingSms, setSavingSms] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState(profile?.phone ?? '');
+  const [savingPhone, setSavingPhone] = useState(false);
+
+  useEffect(() => {
+    setSmsEnabled(profile?.sms_alerts_enabled ?? false);
+  }, [profile?.sms_alerts_enabled]);
+
+  useEffect(() => {
+    setPhoneNumber(profile?.phone ?? '');
+  }, [profile?.phone]);
 
   const load = () => {
     if (!user || !profile) return;
@@ -32,16 +47,146 @@ export default function ResidentNotifications() {
     return () => window.clearInterval(timer);
   }, [user, profile]);
 
+  const savePhoneNumber = async () => {
+    if (!user || !profile) return;
+    const phone = normalizePhilippineMobile(phoneNumber);
+    if (!phone) {
+      toast.error('Enter a valid Philippine mobile number.');
+      return;
+    }
+    setSavingPhone(true);
+    try {
+      const { error } = await updateProfile(user.id, { phone });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      setPhoneNumber(phone);
+      try {
+        await refreshProfile();
+      } catch {
+        toast.error('Phone number saved, but your profile could not be refreshed.');
+        return;
+      }
+      toast.success('Phone number saved. Check the box below if you want SMS alerts.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save your phone number.');
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
+  const phoneIsValid = normalizePhilippineMobile(profile?.phone ?? '') !== null;
+  const smsSetupMessage = !phoneIsValid
+    ? 'Register a valid mobile number first to receive emergency SMS broadcasts.'
+    : !smsEnabled
+      ? 'Your number is saved. Opt in below if you want to receive emergency SMS broadcasts.'
+      : null;
+
+  const updateSmsPreference = async (enabled: boolean) => {
+    if (!user || !profile) return;
+    const previousValue = profile.sms_alerts_enabled;
+    setSavingSms(true);
+    try {
+      const { error } = await updateProfile(user.id, { sms_alerts_enabled: enabled });
+      if (error) {
+        setSmsEnabled(previousValue);
+        toast.error(error.message);
+        return;
+      }
+      setSmsEnabled(enabled);
+      try {
+        await refreshProfile();
+      } catch {
+        toast.error('SMS preference saved, but your profile could not be refreshed.');
+        return;
+      }
+      toast.success(enabled ? 'Emergency SMS alerts enabled.' : 'Emergency SMS alerts disabled.');
+    } catch (error) {
+      setSmsEnabled(previousValue);
+      toast.error(error instanceof Error ? error.message : 'Could not update SMS preference.');
+    } finally {
+      setSavingSms(false);
+    }
+  };
+
   return (
     <div className="p-4 md:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
-        <p className="text-xs uppercase tracking-widest text-muted-foreground mb-1">Resident Portal</p>
+        <p className="text-xs uppercase tracking-widest text-muted-foreground mb-1">Account Alerts</p>
         <h1 className="text-xl font-bold flex items-center gap-2">
           <Bell className="h-5 w-5 text-[hsl(var(--severity-moderate))] shrink-0" />
           Notifications
         </h1>
         <p className="text-sm text-muted-foreground mt-1">{notifs.length} alert{notifs.length !== 1 ? 's' : ''}</p>
       </div>
+
+      {smsSetupMessage && profile && (
+        <div role="status" className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <p>{smsSetupMessage}</p>
+        </div>
+      )}
+
+      <Card className="bg-card border-border mb-6">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-primary" />
+            Emergency SMS alerts
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="mb-5 space-y-2">
+            <label htmlFor="sms-alert-phone" className="text-sm font-medium">
+              Phone number for alerts
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="sms-alert-phone"
+                type="tel"
+                autoComplete="tel"
+                value={phoneNumber}
+                onChange={event => setPhoneNumber(event.target.value)}
+                placeholder="09XXXXXXXXX"
+                disabled={savingPhone || savingSms}
+              />
+              <Button
+                type="button"
+                onClick={() => void savePhoneNumber()}
+                disabled={
+                  savingPhone
+                  || savingSms
+                  || !normalizePhilippineMobile(phoneNumber)
+                  || normalizePhilippineMobile(phoneNumber) === normalizePhilippineMobile(profile?.phone ?? '')
+                }
+              >
+                {savingPhone ? 'Saving…' : 'Save number'}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Use a valid Philippine mobile number. Changing it resets SMS consent; save the number, then opt in again.
+            </p>
+          </div>
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="sms-alert-opt-in"
+              checked={smsEnabled}
+              disabled={savingSms || savingPhone || !normalizePhilippineMobile(profile?.phone ?? '')}
+              onCheckedChange={checked => {
+                if (checked === true || checked === false) void updateSmsPreference(checked);
+              }}
+            />
+            <div className="space-y-1">
+              <label htmlFor="sms-alert-opt-in" className="text-sm font-medium leading-none">
+                Send emergency broadcasts to my phone by SMS
+              </label>
+              <p className="text-xs text-muted-foreground">
+                SMS needs cellular service, and carrier charges may apply. You can turn this off at any time.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {loading ? (
         <div className="space-y-3">

@@ -11,11 +11,16 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { Activity, AlertTriangle, ArrowRight, Bell, Eye, EyeOff, MapPin, Shield, UserPlus } from 'lucide-react';
+import { normalizePhilippineMobile } from '@/lib/phone';
 
 const schema = z.object({
   full_name: z.string().min(2, 'Full name is required'),
   email: z.string().email('Enter a valid email'),
-  phone: z.string().min(10, 'Enter a valid phone number'),
+  phone: z.string().trim().min(1, 'Phone number is required').refine(
+    value => normalizePhilippineMobile(value) !== null,
+    'Enter a valid Philippine mobile number',
+  ),
+  sms_alerts_enabled: z.boolean(),
   address: z.string().min(5, 'Address is required'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   confirm_password: z.string(),
@@ -32,14 +37,22 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const { refreshProfile } = useAuth();
 
-  const form = useForm<FormData>({ resolver: zodResolver(schema) });
+  const form = useForm<FormData>({
+    resolver: zodResolver(schema),
+    defaultValues: { sms_alerts_enabled: false },
+  });
 
   const onSubmit = async (values: FormData) => {
+    const phone = normalizePhilippineMobile(values.phone);
+    if (!phone) {
+      form.setError('phone', { type: 'manual', message: 'Enter a valid Philippine mobile number' });
+      return;
+    }
     setLoading(true);
     try {
       const { session } = await signUpResident({
         full_name: values.full_name, email: values.email, password: values.password,
-        phone: values.phone, address: values.address,
+        phone, address: values.address, sms_alerts_enabled: values.sms_alerts_enabled,
       });
       if (!session) {
         toast.success('Account created. Check your email to confirm your address, then sign in.');
@@ -184,6 +197,29 @@ export default function RegisterPage() {
                   </FormItem>
                 )} />
               </div>
+
+              <FormField control={form.control} name="sms_alerts_enabled" render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={checked => field.onChange(checked === true)}
+                        className="mt-0.5 data-[state=checked]:border-[#89151f] data-[state=checked]:bg-[#89151f]"
+                      />
+                    </FormControl>
+                    <div>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Send emergency broadcasts to me by SMS
+                      </FormLabel>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        Optional. If selected, broadcasts may be sent to this number. Your phone needs cellular signal, and carrier charges may apply. You can opt out later.
+                      </p>
+                    </div>
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )} />
 
               <FormField control={form.control} name="agreed" render={({ field }) => (
                 <FormItem>

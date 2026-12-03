@@ -51,36 +51,46 @@ export default function BroadcastPage() {
     });
     setSending(false);
     if (error) { toast.error(error.message); return; }
+    const smsDelivery = data?.sms_delivery;
+    const smsNeedsAttention = !smsDelivery || !smsDelivery.queued || Boolean(smsDelivery.error_message);
+    const smsNotice = smsDelivery?.queued
+      ? `SMS queued for ${smsDelivery.queued} opted-in phone(s).${smsDelivery.error_message ? ` ${smsDelivery.error_message}` : ''}`
+      : `SMS not queued. ${smsDelivery?.error_message ?? 'No active recipients have opted in.'}`;
     if (values.channel === 'push') {
       const delivery = data?.push_delivery;
       if (data?.status === 'failed') {
-        toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'}`);
+        toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'} ${smsNotice}`);
       } else if (delivery?.failed) {
-        toast.warning(`Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${data?.error_message ?? ''}`);
+        toast.warning(`Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${data?.error_message ?? ''} ${smsNotice}`);
       } else if (delivery?.sent) {
-        toast.success(`Broadcast sent. Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices.`);
+        const message = `Broadcast sent. Browser push delivered to ${delivery.sent} of ${delivery.total} subscribed devices. ${smsNotice}`;
+        if (smsNeedsAttention) toast.warning(message);
+        else toast.success(message);
       } else {
-        toast.warning(`The in-app alert was saved, but no subscribed browsers received it. ${delivery?.error_message ?? 'Users must allow notifications in their browser.'}`);
+        toast.warning(`The in-app alert was saved, but no subscribed browsers received it. ${delivery?.error_message ?? 'Users must allow notifications in their browser.'} ${smsNotice}`);
       }
       form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
       return;
     }
-    if (data?.status === 'failed') {
-      toast.warning(data.error_message ?? 'The notification could not be delivered.');
-      return;
-    }
     if (values.channel === 'sms') {
-      if (data?.error_message) {
-        toast.warning(`SMS broadcast queued. ${data.error_message}`);
+      if (data?.status === 'failed') {
+        toast.warning(data.error_message ?? smsDelivery?.error_message ?? 'SMS broadcast could not be queued.');
+      } else if (!smsDelivery) {
+        toast.warning('SMS was requested, but the server did not return a delivery summary. Verify the backend deployment.');
+      } else if (smsDelivery?.error_message) {
+        toast.warning(`SMS queued for ${smsDelivery.queued} opted-in phone(s). ${smsDelivery.error_message}`);
       } else {
-        toast.success('SMS broadcast queued for the registered GSM gateway.');
+        toast.success(`SMS queued for ${smsDelivery?.queued ?? 0} opted-in phone(s) for the registered GSM gateway.`);
       }
+    } else if (data?.status === 'failed') {
+      toast.warning(`${data.error_message ?? 'The notification could not be delivered.'} ${smsNotice}`);
+      return;
     } else {
-      toast.success(
-        values.channel === 'in_app' && values.target_role === 'all'
-          ? 'In-app alert sent to all registered accounts.'
-          : 'Notification broadcast sent',
-      );
+      const message = `${values.channel === 'in_app' && values.target_role === 'all'
+        ? 'In-app alert sent to all registered accounts.'
+        : 'Notification broadcast sent'} ${smsNotice}`;
+      if (smsNeedsAttention) toast.warning(message);
+      else toast.success(message);
     }
     form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
   };
@@ -94,7 +104,7 @@ export default function BroadcastPage() {
           Broadcast Alert
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Send emergency notifications to residents and staff.
+          Send emergency notifications to residents and staff. SMS is also queued for opted-in users; their phones need cellular signal, but not mobile data.
         </p>
       </div>
 

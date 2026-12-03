@@ -146,8 +146,8 @@ Accessible to roles: LDRRMO Staff, Supervisor, Admin.
 **Notification Broadcasting**:
 - Compose and send broadcast messages to all residents or a selected group
 - In-app broadcast and notification history
-- Push and email delivery are not configured and remain recorded as failed
-- SMS broadcasts are queued for active recipients with valid Philippine mobile numbers and are marked sent or failed as the ESP32/SIM7600 gateway reports delivery
+- Browser push is delivered to subscribed devices; email delivery is not configured
+- Every broadcast also queues SMS for active recipients who explicitly opt in and have a valid Philippine mobile number; the ESP32/SIM7600 gateway reports delivery
 
 ### 3.6 Administrator Panel
 
@@ -216,7 +216,8 @@ Accessible to role: Admin only.
 ### 4.6 Notification Dispatch
 
 - In-app broadcasts are stored in PostgreSQL and shown by the application
-- SMS broadcasts use the registered ESP32/SIM7600 gateway queue; delivery remains pending until the gateway reports a result. Email and push delivery require separate providers and are recorded as failed
+- Every broadcast queues SMS only for active profiles with explicit consent and a valid Philippine mobile number
+- Browser push is delivered to subscribed devices; SMS delivery remains pending until the registered ESP32/SIM7600 gateway reports a result. Email delivery requires a separate provider
 
 ---
 
@@ -231,7 +232,8 @@ Accessible to role: Admin only.
 | Supabase session expired | The access token is refreshed when possible; an invalid/expired session requires signing in again |
 | Unauthorized role access | Redirect to appropriate portal; action denied |
 | SMS broadcast while gateway is offline | Outbox jobs remain pending until the authenticated gateway polls; timed-out jobs are retried up to three times |
-| SMS, email, or push request | SMS requires the registered GSM gateway; email and push requests are recorded as failed because no delivery provider is configured |
+| SMS queue is offline | Outbox jobs remain pending until the authenticated GSM gateway polls; users without SMS consent are never queued |
+| Email request | Email delivery is recorded as failed because no email provider is configured |
 
 ---
 

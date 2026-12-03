@@ -67,7 +67,7 @@ export const routes: RouteConfig[] = [
   { name: 'My Reports', path: '/resident/my-reports', element: <Protected roles={RESIDENT_ROLES}><MyReports /></Protected> },
   { name: 'Resident Map', path: '/resident/map', element: <Protected roles={RESIDENT_ROLES}><ResidentMap /></Protected> },
   { name: 'Evacuation Centers', path: '/resident/evacuation', element: <Protected roles={RESIDENT_ROLES}><EvacuationCenters /></Protected> },
-  { name: 'Notifications', path: '/resident/notifications', element: <Protected roles={RESIDENT_ROLES}><ResidentNotifications /></Protected> },
+  { name: 'Notifications', path: '/resident/notifications', element: <Protected roles={['resident', ...STAFF_ROLES]}><ResidentNotifications /></Protected> },
 
   // ── LDRRMO Dashboard ─────────────────────────────────────────
   { name: 'Operations Center', path: '/dashboard', element: <Protected roles={STAFF_ROLES}><OperationsCenter /></Protected> },

@@ -28,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'My Reports', href: '/resident/my-reports', icon: FileText, roles: ['resident'] },
   { label: 'Incident Map', href: '/resident/map', icon: Map, roles: ['resident'] },
   { label: 'Evacuation Centers', href: '/resident/evacuation', icon: Shield, roles: ['resident'] },
-  { label: 'Notifications', href: '/resident/notifications', icon: Bell, roles: ['resident'] },
+  { label: 'Notifications', href: '/resident/notifications', icon: Bell, roles: ['resident', 'ldrrmo_staff', 'supervisor', 'admin'] },
   // Staff/Supervisor
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Map View', href: '/dashboard/map', icon: Map, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },

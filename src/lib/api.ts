@@ -177,7 +177,10 @@ export async function savePushSubscription(subscription: PushSubscriptionJSON) {
 export async function dispatchNotification(payload: {
   title: string; body: string; channel?: string; target_role?: string | null; target_user_id?: string | null;
 }) {
-  return result(apiRequest<Notification & { push_delivery?: { configured: boolean; total: number; sent: number; failed: number; error_message?: string } }>(
+  return result(apiRequest<Notification & {
+    push_delivery?: { configured: boolean; total: number; sent: number; failed: number; error_message?: string };
+    sms_delivery?: { queued: number; skipped: number; error_message?: string };
+  }>(
     'notifications',
     { method: 'POST', body: JSON.stringify(payload) },
   ));

@@ -620,10 +620,28 @@ function normalizePhilippineMobile(value: unknown): string | null {
   return null;
 }
 
-async function queueSmsNotification(notification: JsonRecord, targetRole: Role | null, targetUserId: string | null): Promise<JsonRecord> {
+type SmsDeliverySummary = { queued: number; skipped: number; error_message?: string };
+type SmsQueueResult = { notification: JsonRecord; delivery: SmsDeliverySummary };
+
+async function queueSmsNotification(
+  notification: JsonRecord,
+  targetRole: Role | null,
+  targetUserId: string | null,
+): Promise<SmsQueueResult> {
+  const isSmsChannel = notification.channel === 'sms';
+  const failSmsNotification = async (message: string): Promise<JsonRecord> => {
+    if (!isSmsChannel) return notification;
+    const failed = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
+      status: 'failed',
+      error_message: message,
+    });
+    if (!failed[0]) throw new Error('The SMS notification could not be updated.');
+    return failed[0];
+  };
   const audienceQuery: Record<string, string> = {
     select: 'id,phone',
     is_active: 'eq.true',
+    sms_alerts_enabled: 'eq.true',
     order: 'id.asc',
     limit: '500',
   };
@@ -637,13 +655,21 @@ async function queueSmsNotification(notification: JsonRecord, targetRole: Role |
       if (page.length < 500) break;
     }
   } catch (error) {
-    await update('notifications', { id: `eq.${notification.id}` }, {
-      status: 'failed',
-      error_message: 'The SMS recipient list could not be loaded. Please try again.',
-    });
-    throw error;
+    const message = 'The opted-in SMS recipient list could not be loaded.';
+    console.error('[LDRRMO SMS] Could not load opted-in recipients.', error);
+    return {
+      notification: await failSmsNotification(message),
+      delivery: { queued: 0, skipped: 0, error_message: message },
+    };
   }
   const body = `${String(notification.title)}: ${String(notification.body)}`;
+  if (body.length > 670) {
+    const message = 'SMS was not queued because the title and message exceed the 670-character SMS limit.';
+    return {
+      notification: await failSmsNotification(message),
+      delivery: { queued: 0, skipped: 0, error_message: message },
+    };
+  }
   const jobs = recipients.flatMap(recipient => {
     const phone = normalizePhilippineMobile(recipient.phone);
     if (!phone) return [];
@@ -656,18 +682,25 @@ async function queueSmsNotification(notification: JsonRecord, targetRole: Role |
   });
   const skippedCount = recipients.length - jobs.length;
   if (jobs.length === 0) {
-    const failed = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
-      status: 'failed',
-      error_message: 'No active recipients with valid Philippine mobile numbers were found.',
-    });
-    if (!failed[0]) throw new Error('The SMS notification could not be updated.');
-    return failed[0];
+    const message = recipients.length === 0
+      ? 'No active recipients have opted in to emergency SMS alerts.'
+      : 'No opted-in recipients have a valid Philippine mobile number.';
+    return {
+      notification: await failSmsNotification(message),
+      delivery: { queued: 0, skipped: recipients.length, error_message: message },
+    };
   }
 
+  const skippedMessage = skippedCount > 0
+    ? `${skippedCount} opted-in recipient(s) were skipped because their phone number was not a valid Philippine mobile number.`
+    : undefined;
   if (skippedCount > 0) {
-    await update('notifications', { id: `eq.${notification.id}` }, {
-      error_message: `${skippedCount} recipient(s) were skipped because their phone number was not a valid Philippine mobile number.`,
-    });
+    if (isSmsChannel) {
+      const updated = await update<JsonRecord>('notifications', { id: `eq.${notification.id}` }, {
+        error_message: skippedMessage,
+      });
+      if (!updated[0]) throw new Error('The SMS notification could not be updated.');
+    }
   }
 
   try {
@@ -677,15 +710,25 @@ async function queueSmsNotification(notification: JsonRecord, targetRole: Role |
       prefer: 'return=minimal',
     });
   } catch (error) {
-    await update('notifications', { id: `eq.${notification.id}` }, {
-      status: 'failed',
-      error_message: 'SMS messages could not be queued. Please try again.',
-    });
-    throw error;
+    const message = 'SMS messages could not be queued.';
+    console.error('[LDRRMO SMS] Could not queue SMS messages.', error);
+    return {
+      notification: await failSmsNotification(message),
+      delivery: { queued: 0, skipped: skippedCount, error_message: message },
+    };
   }
-  const queued = await one<JsonRecord>('notifications', { select: '*', id: `eq.${notification.id}` });
-  if (!queued) throw new Error('The queued SMS notification could not be loaded.');
-  return queued;
+  const queuedNotification = isSmsChannel
+    ? await one<JsonRecord>('notifications', { select: '*', id: `eq.${notification.id}` })
+    : notification;
+  if (!queuedNotification) throw new Error('The queued SMS notification could not be loaded.');
+  return {
+    notification: queuedNotification,
+    delivery: {
+      queued: jobs.length,
+      skipped: skippedCount,
+      ...(skippedMessage ? { error_message: skippedMessage } : {}),
+    },
+  };
 }
 
 function isVapidJwk(value: unknown, privateKey: boolean): value is JsonWebKey {
@@ -953,7 +996,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
   }
   if (action === 'profile' && method === 'GET') {
     const profile = await one<JsonRecord>('profiles', {
-      select: 'id,email,full_name,phone,address,role,is_active,avatar_url,created_at,updated_at',
+      select: 'id,email,full_name,phone,address,role,is_active,sms_alerts_enabled,avatar_url,created_at,updated_at',
       id: `eq.${actor.profile.id}`,
     });
     return { value: profile };
@@ -962,11 +1005,39 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     const body = await readJsonBody(request);
     const fields: JsonRecord = {};
     for (const [key, limit] of Object.entries({ full_name: 120, phone: 40, address: 255, avatar_url: 500 })) {
-      if (Object.hasOwn(body, key)) fields[key] = requiredText(body[key], key, limit, key !== 'full_name');
+      if (Object.hasOwn(body, key)) {
+        const value = requiredText(body[key], key, limit, key !== 'full_name');
+        if (key === 'phone' && value !== null && !normalizePhilippineMobile(value)) {
+          throw new ApiError('Enter a valid Philippine mobile number.');
+        }
+        fields[key] = value;
+      }
+    }
+    if (Object.hasOwn(body, 'sms_alerts_enabled')) {
+      if (typeof body.sms_alerts_enabled !== 'boolean') {
+        throw new ApiError('sms_alerts_enabled must be a boolean.');
+      }
+      if (body.sms_alerts_enabled) {
+        const current = await one<JsonRecord>('profiles', {
+          select: 'phone',
+          id: `eq.${actor.profile.id}`,
+        });
+        if (!current || !normalizePhilippineMobile(current.phone)) {
+          throw new ApiError('Add a valid Philippine mobile number to your profile before enabling SMS alerts.');
+        }
+      }
+      fields.sms_alerts_enabled = body.sms_alerts_enabled;
     }
     if (Object.keys(fields).length === 0) throw new ApiError('No profile fields were provided.');
     const updated = await update<JsonRecord>('profiles', { id: `eq.${actor.profile.id}` }, fields);
-    await audit(actor.profile.id, 'profile_updated', 'profiles', actor.profile.id);
+    await audit(
+      actor.profile.id,
+      typeof body.sms_alerts_enabled === 'boolean'
+        ? body.sms_alerts_enabled ? 'sms_alerts_opted_in' : 'sms_alerts_opted_out'
+        : 'profile_updated',
+      'profiles',
+      actor.profile.id,
+    );
     return { value: updated[0] };
   }
   if (action === 'profiles' && method === 'GET') {
@@ -975,7 +1046,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     const [total, items] = await Promise.all([
       count('profiles'),
       rows<JsonRecord>('profiles', {
-        select: 'id,email,full_name,phone,address,role,is_active,avatar_url,created_at,updated_at',
+        select: 'id,email,full_name,phone,address,role,is_active,sms_alerts_enabled,avatar_url,created_at,updated_at',
         order: 'created_at.desc',
         limit: String(size),
         offset: String(offset),
@@ -1017,7 +1088,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       throw new ApiError(message, createResponse.status === 422 ? 409 : 422);
     }
     const profile = await one<JsonRecord>('profiles', {
-      select: 'id,email,full_name,phone,address,role,is_active,avatar_url,created_at,updated_at',
+      select: 'id,email,full_name,phone,address,role,is_active,sms_alerts_enabled,avatar_url,created_at,updated_at',
       auth_user_id: `eq.${authBody.id}`,
     });
     if (!profile) {
@@ -1050,7 +1121,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       p_fields: fields,
     });
     const changed = await one<JsonRecord>('profiles', {
-      select: 'id,email,full_name,phone,address,role,is_active,avatar_url,created_at,updated_at',
+      select: 'id,email,full_name,phone,address,role,is_active,sms_alerts_enabled,avatar_url,created_at,updated_at',
       id: `eq.${updatedId}`,
     });
     if (!changed) throw new Error('Supabase did not return the updated user profile.');
@@ -1408,9 +1479,7 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
     });
     let result = notification;
     let pushDelivery: PushDeliverySummary | undefined;
-    if (channel === 'sms') {
-      result = await queueSmsNotification(notification, targetRole, targetUserId);
-    } else if (isPush) {
+    if (isPush) {
       try {
         pushDelivery = await sendPushNotification(notification, targetRole, targetUserId);
       } catch {
@@ -1437,11 +1506,18 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       if (!updated[0]) throw new Error('The push notification delivery status could not be saved.');
       result = updated[0];
     }
+    const smsQueue = await queueSmsNotification(notification, targetRole, targetUserId);
+    const smsDelivery = smsQueue.delivery;
+    if (channel === 'sms') result = smsQueue.notification;
     await audit(actor.profile.id, 'notification_dispatched', 'notifications', Number(notification.id), {
-      channel, status: result.status,
+      channel, status: result.status, sms_queued: smsDelivery.queued,
     });
     return {
-      value: { ...result, ...(pushDelivery ? { push_delivery: pushDelivery } : {}) },
+      value: {
+        ...result,
+        ...(pushDelivery ? { push_delivery: pushDelivery } : {}),
+        sms_delivery: smsDelivery,
+      },
       status: 201,
     };
   }

@@ -51,6 +51,13 @@ export default function BroadcastPage() {
     });
     setSending(false);
     if (error) { toast.error(error.message); return; }
+    const pushDelivery = data?.push_delivery;
+    const pushNeedsAttention = !pushDelivery?.configured
+      || pushDelivery.total === 0
+      || pushDelivery.failed > 0;
+    const pushNotice = pushDelivery?.sent
+      ? `Browser push delivered to ${pushDelivery.sent} of ${pushDelivery.total} subscribed device(s).${pushDelivery.error_message ? ` ${pushDelivery.error_message}` : ''}`
+      : `Browser push not delivered. ${pushDelivery?.error_message ?? 'Recipients must enable notifications on their device.'}`;
     const emailDelivery = data?.email_delivery;
     const emailNeedsAttention = !emailDelivery?.configured
       || emailDelivery.total === 0
@@ -68,14 +75,14 @@ export default function BroadcastPage() {
       const deliveryError = data?.status === 'failed' && !emailDelivery?.error_message
         ? ` ${data.error_message ?? 'The email broadcast could not be delivered.'}`
         : '';
-      const message = `${emailNotice} ${smsNotice}${deliveryError}`;
-      if (emailNeedsAttention || smsNeedsAttention || data?.status === 'failed') toast.warning(message);
+      const message = `${pushNotice} ${emailNotice} ${smsNotice}${deliveryError}`;
+      if (pushNeedsAttention || emailNeedsAttention || smsNeedsAttention || data?.status === 'failed') toast.warning(message);
       else toast.success(message);
       form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
       return;
     }
     if (values.channel === 'push') {
-      const delivery = data?.push_delivery;
+      const delivery = pushDelivery;
       if (data?.status === 'failed') {
         toast.warning(`The in-app alert was saved, but browser push was not delivered. ${data.error_message ?? 'Check push configuration and user permissions.'} ${emailNotice} ${smsNotice}`);
       } else if (delivery?.failed) {
@@ -92,24 +99,24 @@ export default function BroadcastPage() {
     }
     if (values.channel === 'sms') {
       if (data?.status === 'failed') {
-        toast.warning(`${data.error_message ?? smsDelivery?.error_message ?? 'SMS broadcast could not be queued.'} ${emailNotice}`);
+        toast.warning(`${data.error_message ?? smsDelivery?.error_message ?? 'SMS broadcast could not be queued.'} ${pushNotice} ${emailNotice}`);
       } else if (!smsDelivery) {
-        toast.warning(`SMS was requested, but the server did not return a delivery summary. Verify the backend deployment. ${emailNotice}`);
+        toast.warning(`SMS was requested, but the server did not return a delivery summary. Verify the backend deployment. ${pushNotice} ${emailNotice}`);
       } else if (smsDelivery?.error_message) {
-        toast.warning(`SMS queued for ${smsDelivery.queued} opted-in phone(s). ${smsDelivery.error_message} ${emailNotice}`);
+        toast.warning(`SMS queued for ${smsDelivery.queued} opted-in phone(s). ${smsDelivery.error_message} ${pushNotice} ${emailNotice}`);
       } else {
-        const message = `SMS queued for ${smsDelivery?.queued ?? 0} opted-in phone(s) for the registered GSM gateway. ${emailNotice}`;
-        if (emailNeedsAttention) toast.warning(message);
+        const message = `SMS queued for ${smsDelivery?.queued ?? 0} opted-in phone(s) for the registered GSM gateway. ${pushNotice} ${emailNotice}`;
+        if (pushNeedsAttention || emailNeedsAttention) toast.warning(message);
         else toast.success(message);
       }
     } else if (data?.status === 'failed') {
-      toast.warning(`${data.error_message ?? 'The notification could not be delivered.'} ${emailNotice} ${smsNotice}`);
+      toast.warning(`${data.error_message ?? 'The notification could not be delivered.'} ${pushNotice} ${emailNotice} ${smsNotice}`);
       return;
     } else {
       const message = `${values.channel === 'in_app' && values.target_role === 'all'
-        ? 'In-app alert sent to all registered accounts.'
-        : 'Notification broadcast sent'} ${emailNotice} ${smsNotice}`;
-      if (smsNeedsAttention || emailNeedsAttention) toast.warning(message);
+        ? 'In-app alert saved for all registered accounts.'
+        : 'Notification broadcast sent'} ${pushNotice} ${emailNotice} ${smsNotice}`;
+      if (pushNeedsAttention || smsNeedsAttention || emailNeedsAttention) toast.warning(message);
       else toast.success(message);
     }
     form.reset({ channel: 'push', target_role: 'all', title: '', body: '' });
@@ -124,7 +131,7 @@ export default function BroadcastPage() {
           Broadcast Alert
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Send emergency notifications to residents and staff. Email is also sent to active accounts in the selected audience when Resend is configured. SMS is queued for opted-in users; their phones need cellular signal, but not mobile data.
+          Every broadcast also sends browser push to opted-in devices in the selected audience, even when the app is closed; devices need internet access. Email is sent when Resend is configured, and SMS is queued for opted-in users with cellular service.
         </p>
       </div>
 
@@ -205,13 +212,13 @@ export default function BroadcastPage() {
               {selectedChannel === 'in_app' && (
                 <p className="text-xs text-muted-foreground">
                   {selectedAudience === 'all'
-                    ? 'This alert pops up for signed-in users and stays pending for users who sign in later, until they acknowledge it.'
-                    : 'This alert pops up for signed-in users in the selected role and stays pending for them until they acknowledge it.'}
+                    ? 'This alert stays pending in the app until acknowledged. Browser push is also sent to opted-in devices, even when the app is closed.'
+                    : 'This alert stays pending for the selected role until acknowledged. Browser push is also sent to their opted-in devices, even when the app is closed.'}
                 </p>
               )}
               {selectedChannel === 'push' && (
                 <p className="text-xs text-muted-foreground">
-                  The alert is saved in the app for all selected users. Chrome and other supported browsers can show a device notification after the user allows it; Android and desktop do not need the PWA installed. iPhone and iPad users must add it to the Home Screen. Users who have not opted in can still see the in-app alert when they return.
+                  The alert is saved in the app for all selected users. A system notification is sent to devices that enabled notifications; Android and desktop can receive it with the app closed. iPhone and iPad users must add the app to the Home Screen. Users who have not opted in can still see the in-app alert when they return.
                 </p>
               )}
               {selectedChannel === 'sms' && (

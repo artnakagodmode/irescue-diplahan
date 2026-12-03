@@ -1782,20 +1782,20 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       if (!updated[0]) throw new Error('The email notification delivery status could not be saved.');
       result = updated[0];
     }
-    let pushDelivery: PushDeliverySummary | undefined;
+    let pushDelivery: PushDeliverySummary;
+    try {
+      pushDelivery = await sendPushNotification(notification, targetRole, targetUserId);
+    } catch {
+      console.error('[LDRRMO Web Push] Could not complete recipient lookup.');
+      pushDelivery = {
+        configured: true,
+        total: 0,
+        sent: 0,
+        failed: 0,
+        error_message: 'Push delivery could not be completed because the recipient list could not be loaded.',
+      };
+    }
     if (isPush) {
-      try {
-        pushDelivery = await sendPushNotification(notification, targetRole, targetUserId);
-      } catch {
-        console.error('[LDRRMO Web Push] Could not complete recipient lookup.');
-        pushDelivery = {
-          configured: true,
-          total: 0,
-          sent: 0,
-          failed: 0,
-          error_message: 'Push delivery could not be completed because the recipient list could not be loaded.',
-        };
-      }
       const pushSent = pushDelivery.sent > 0;
       const deliveryError = pushSent
         ? pushDelivery.failed > 0
@@ -1820,13 +1820,16 @@ async function dispatch(request: Request, url: URL, actor: Actor): Promise<{ val
       email_sent: emailDelivery.sent,
       email_failed: emailDelivery.failed,
       email_skipped: emailDelivery.skipped,
+      push_configured: pushDelivery.configured,
+      push_sent: pushDelivery.sent,
+      push_failed: pushDelivery.failed,
       sms_queued: smsDelivery.queued,
     });
     return {
       value: {
         ...result,
         email_delivery: emailDelivery,
-        ...(pushDelivery ? { push_delivery: pushDelivery } : {}),
+        push_delivery: pushDelivery,
         sms_delivery: smsDelivery,
       },
       status: 201,

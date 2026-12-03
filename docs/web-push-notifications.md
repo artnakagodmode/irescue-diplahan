@@ -31,4 +31,4 @@ After signing in, tap **Enable notifications** and accept the browser/OS permiss
 
 For an emergency broadcast, choose **All Registered Users** and **Browser Push + In-App**. Browsers that opted in can show an operating-system notification; users without a push subscription can still see the in-app alert on their next visit. Browser permission is per device and can be changed later in device/browser settings. Push cannot be delivered to a browser where the user has not granted notification permission.
 
-On browsers that support notification vibration, emergency push notifications request a vibration pattern. The operating system, browser, silent mode, Do Not Disturb, and per-app notification settings may suppress vibration; iOS and some browsers may ignore the pattern.
+Emergency push notifications request the device's default notification sound and, on browsers that support it, a vibration pattern. The operating system, browser, silent mode, Do Not Disturb, and per-app notification settings may suppress sound or vibration; browsers do not reliably support custom notification sounds.

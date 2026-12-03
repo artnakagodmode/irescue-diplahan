@@ -84,6 +84,7 @@ self.addEventListener('push', (event) => {
     icon: '/icons/app-icon-192.png',
     badge: '/icons/app-icon-192.png',
     vibrate: [300, 100, 300, 100, 500],
+    silent: false,
     tag: `broadcast-${payload.notification_id ?? Date.now()}`,
     data: { url: '/dashboard' },
     renotify: true,

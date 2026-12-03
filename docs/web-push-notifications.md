@@ -27,7 +27,7 @@ The site is an installable PWA, and Web Push works in supported browsers such as
 
 ## Enable a device
 
-After signing in, tap **Enable notifications** and accept the browser/OS permission prompt. Android and desktop users can use a supported browser without installing the PWA. On iPhone or iPad, add the site to the Home Screen and open it from there; Web Push requires iOS/iPadOS 16.4 or newer. Notification permission must be granted separately in each browser/device.
+After signing in, tap **Enable notifications** and accept the browser/OS permission prompt. Browsers require this user action while the site is open; they cannot ask permission while the site is closed. Once permission is granted and the device is subscribed, the service worker can show operating-system pop-up alerts while the site tab is closed. Android and desktop users can use a supported browser without installing the PWA. On iPhone or iPad, add the site to the Home Screen and open it from there; Web Push requires iOS/iPadOS 16.4 or newer. Notification permission must be granted separately in each browser/device.
 
 Every broadcast sends browser push alongside its selected channel to opted-in devices in the selected audience. Push can show an operating-system notification while the app is closed; users without a push subscription can still see the in-app alert when they return. The app requests vibration for foreground alerts on supported devices, and push notifications request vibration through the browser/operating system.
 

@@ -119,7 +119,7 @@ export function PushNotificationOptIn() {
       await syncSubscription(publicKey, true);
       setState('enabled');
       setDismissed(false);
-      toast.success('Push notifications enabled on this device.');
+      toast.success('Push notifications enabled. Alerts can appear when the app is closed.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not enable push notifications.');
     } finally {
@@ -138,7 +138,7 @@ export function PushNotificationOptIn() {
   const message = state === 'ready'
     ? Notification.permission === 'granted'
       ? 'Notifications are allowed. Finish connecting this device to receive LDRRMO broadcasts when the app is closed.'
-      : 'Allow notifications in Chrome or another supported browser to receive LDRRMO broadcasts. Android and desktop do not need the PWA installed.'
+      : 'Tap Enable notifications, then choose Allow in your browser popup. After setup, LDRRMO alerts can appear even when this site is closed.'
     : state === 'install-required'
       ? 'On iPhone or iPad, add this app to your Home Screen and open it there to enable notifications.'
       : state === 'denied'
@@ -149,7 +149,7 @@ export function PushNotificationOptIn() {
     <aside className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-start gap-3 rounded-lg border border-border bg-background p-4 shadow-xl" aria-live="polite">
       <Bell className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Enable emergency notifications</p>
+        <p className="text-sm font-semibold">Get pop-up alerts when the app is closed</p>
         <p className="mt-1 text-xs text-muted-foreground">{message}</p>
         {state === 'ready' && (
           <Button size="sm" className="mt-3" onClick={() => void enableNotifications()} disabled={busy}>

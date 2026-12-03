@@ -58,7 +58,9 @@ export function GlobalBroadcastAlert() {
     try {
       const notifications = await getNotifications(user.id, profile.role, 0, 100, false);
       hasShownLoadError.current = false;
-      const unreadBroadcasts = notifications.filter(notification => !notification.is_read);
+      const unreadBroadcasts = notifications.filter(
+        notification => !notification.is_read && !notification.title.startsWith('New Emergency Report:'),
+      );
       const newAlerts = unreadBroadcasts.filter(notification => !seenNotificationIds.current.has(notification.id));
       notifications.forEach(notification => seenNotificationIds.current.add(notification.id));
       const hasRecentAlert = newAlerts.some(notification => {

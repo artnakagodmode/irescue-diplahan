@@ -166,7 +166,7 @@ export default function IoTDeviceManagement() {
                     <>
                       <FormField control={form.control} name="zero_water_distance_cm" render={({ field }) => (
                         <FormItem>
-                          <FormLabel>0-ft waterline reference (cm)</FormLabel>
+                          <FormLabel>Optional 0-ft waterline reference (cm)</FormLabel>
                           <FormControl>
                             <Input type="number" min="215.36" max="400" step="0.01" className="px-3" placeholder="Measure sensor-to-water distance at 0 ft" {...field} />
                           </FormControl>
@@ -174,7 +174,7 @@ export default function IoTDeviceManagement() {
                         </FormItem>
                       )} />
                       <p className="text-xs text-muted-foreground">
-                        Measure vertically from the sensor face to the water surface when the gauge reads 0 ft. Flood warnings stay disabled until calibrated. The reference must be at least 215.36 cm and within the sensor&apos;s 400 cm range to measure a 7 ft level.
+                        Distance sensors alert directly at 11 cm (warning) and 5 cm (critical). This optional reference is only used to estimate water depth in feet.
                       </p>
                     </>
                   )}
@@ -239,7 +239,7 @@ export default function IoTDeviceManagement() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {devices.map(d => {
             const floodStage = getFloodStage(d);
-            const floodDepth = getFloodDepthFeet(d);
+            const floodDepth = d.sensor_type === 'distance' ? null : getFloodDepthFeet(d);
             const isFloodCalibrated = floodStage !== 'unsupported' && floodStage !== 'uncalibrated';
             const isAlert = isFloodCalibrated
               ? floodStage === 'warning' || floodStage === 'critical'
@@ -280,7 +280,7 @@ export default function IoTDeviceManagement() {
                     <div>
                       <span className="text-muted-foreground">Flood stage</span>
                       <p className={floodStage === 'critical' ? 'font-semibold text-red-700' : floodStage === 'warning' ? 'font-semibold text-orange-700' : 'font-medium'}>
-                        {floodStage === 'uncalibrated' ? 'Needs calibration' : floodStage === 'unsupported' ? `${d.alert_threshold} ${d.alert_unit}` : floodStage === 'critical' ? 'Critical · 7 ft' : floodStage === 'warning' ? 'Warning · 5 ft' : 'Normal'}
+                        {floodStage === 'uncalibrated' ? 'Needs calibration' : floodStage === 'unsupported' ? `${d.alert_threshold} ${d.alert_unit}` : floodStage === 'critical' ? (d.sensor_type === 'distance' ? 'Critical · ≤5 cm' : 'Critical · 7 ft') : floodStage === 'warning' ? (d.sensor_type === 'distance' ? 'Warning · ≤11 cm' : 'Warning · 5 ft') : 'Normal'}
                       </p>
                     </div>
                   </div>

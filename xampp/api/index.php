@@ -303,13 +303,6 @@ function createReport(PDO $pdo,array $u): never {
         $q=$pdo->prepare('INSERT INTO emergency_reports(reporter_id,emergency_type,severity,description,latitude,longitude,address_text,photo_url) VALUES(?,?,?,?,?,?,?,?)');
         $q->execute([$u['id'],$type,$severity,$desc,$lat,$lng,$address,$photo]);$id=(int)$pdo->lastInsertId();
         audit($pdo,(int)$u['id'],'report_created','emergency_reports',$id);
-        $title='New Emergency Report: '.ucwords(str_replace('_',' ',$type));
-        $location=$lat!==null&&$lng!==null
-            ?' at GPS coordinates '.number_format($lat,6,'.','').', '.number_format($lng,6,'.','')
-            :($address?' for '.$address:' at an unspecified location');
-        $body='A '.$severity.' severity report was submitted'.$location.'.';
-        $notify=$pdo->prepare("INSERT INTO notifications(title,body,channel,status,target_role,sent_at) VALUES(?,?,'in_app','sent',?,UTC_TIMESTAMP())");
-        foreach(['ldrrmo_staff','supervisor','admin'] as $role)$notify->execute([$title,$body,$role]);
         $pdo->commit();
     } catch(Throwable $e) { if($pdo->inTransaction())$pdo->rollBack(); throw $e; }
     $q=$pdo->prepare(reportSelect().' WHERE r.id=?');$q->execute([$id]);ok(decodeReport($q->fetch()),201);

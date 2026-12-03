@@ -111,7 +111,7 @@ export default function OperationsCenter() {
             <p className="text-sm font-semibold">{hasCriticalFlood ? 'Critical flood level reached' : hasWarningFlood ? 'Flood warning level reached' : 'Sensor threshold exceeded'}</p>
             <p className={`mt-0.5 text-xs ${hasCriticalFlood ? 'text-red-800' : hasWarningFlood ? 'text-orange-800' : 'text-red-800'}`}>
               {alertDevices.map(d => {
-                const depth = getFloodDepthFeet(d);
+                const depth = d.sensor_type === 'distance' ? null : getFloodDepthFeet(d);
                 return `${d.name}: ${depth !== null ? `${depth.toFixed(2)} ft` : `${d.last_reading} ${d.alert_unit}`}`;
               }).join(' · ')}
             </p>
@@ -197,7 +197,7 @@ export default function OperationsCenter() {
                 </div>
               ) : floodSensors.slice(0, 5).map(device => {
                 const stage = getFloodStage(device);
-                const depth = getFloodDepthFeet(device);
+                const depth = device.sensor_type === 'distance' ? null : getFloodDepthFeet(device);
                 const floodStageKnown = stage !== 'unsupported' && stage !== 'uncalibrated';
                 const isAlert = floodStageKnown
                   ? stage === 'warning' || stage === 'critical'

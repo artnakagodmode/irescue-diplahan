@@ -1,20 +1,20 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import { format } from 'date-fns';
+import { Activity, Cpu, MapPin, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
-import { getIotDevices, upsertIotDevice } from '@/lib/api';
-import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
-import type { IotDevice } from '@/types/index';
-import { Card, CardContent } from '@/components/ui/card';
+import { z } from 'zod';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Cpu, Plus, Pencil, Activity, RefreshCw, MapPin } from 'lucide-react';
-import { format } from 'date-fns';
+import { getIotDevices, upsertIotDevice } from '@/lib/api';
+import { DISTANCE_CRITICAL_CM, DISTANCE_WARNING_CM, getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
+import type { IotDevice } from '@/types/index';
 
 const SENSOR_TYPES = ['water_level', 'rainfall', 'wind_speed', 'temperature', 'distance'];
 const SENSOR_UNITS: Record<string, string> = {
@@ -174,7 +174,7 @@ export default function IoTDeviceManagement() {
                         </FormItem>
                       )} />
                       <p className="text-xs text-muted-foreground">
-                        Distance sensors alert directly at 11 cm (warning) and 5 cm (critical). This optional reference is only used to estimate water depth in feet.
+                        Distance sensors alert directly at {DISTANCE_WARNING_CM} cm (warning) and {DISTANCE_CRITICAL_CM} cm (critical). This optional reference is only used to estimate water depth in feet.
                       </p>
                     </>
                   )}
@@ -280,7 +280,7 @@ export default function IoTDeviceManagement() {
                     <div>
                       <span className="text-muted-foreground">Flood stage</span>
                       <p className={floodStage === 'critical' ? 'font-semibold text-red-700' : floodStage === 'warning' ? 'font-semibold text-orange-700' : 'font-medium'}>
-                        {floodStage === 'uncalibrated' ? 'Needs calibration' : floodStage === 'unsupported' ? `${d.alert_threshold} ${d.alert_unit}` : floodStage === 'critical' ? (d.sensor_type === 'distance' ? 'Critical · ≤5 cm' : 'Critical · 7 ft') : floodStage === 'warning' ? (d.sensor_type === 'distance' ? 'Warning · ≤11 cm' : 'Warning · 5 ft') : 'Normal'}
+                        {floodStage === 'uncalibrated' ? 'Needs calibration' : floodStage === 'unsupported' ? `${d.alert_threshold} ${d.alert_unit}` : floodStage === 'critical' ? (d.sensor_type === 'distance' ? `Critical · ≤${DISTANCE_CRITICAL_CM} cm` : 'Critical · 7 ft') : floodStage === 'warning' ? (d.sensor_type === 'distance' ? `Warning · ≤${DISTANCE_WARNING_CM} cm` : 'Warning · 5 ft') : 'Normal'}
                       </p>
                     </div>
                   </div>

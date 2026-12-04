@@ -1,14 +1,14 @@
-import { useEffect, useState, useCallback } from 'react';
-import { getIotDevices, getSensorReadings } from '@/lib/api';
-import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
-import type { IotDevice, SensorReading } from '@/types/index';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Button } from '@/components/ui/button';
-import { Activity, AlertTriangle, RefreshCw, Cpu, Droplets, CloudRain, Ruler } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { format } from 'date-fns';
+import { Activity, AlertTriangle, CloudRain, Cpu, Droplets, RefreshCw, Ruler } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { getIotDevices, getSensorReadings } from '@/lib/api';
+import { DISTANCE_CRITICAL_CM, DISTANCE_WARNING_CM, getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
+import type { IotDevice, SensorReading } from '@/types/index';
 
 function DeviceIcon({ type }: { type: string }) {
   if (type === 'rainfall') return <CloudRain className="h-4 w-4 text-primary" />;
@@ -50,8 +50,8 @@ function SensorChart({ readings, threshold, unit, device }: {
           />
           {device.sensor_type === 'distance' ? (
             <>
-              <ReferenceLine y={11} stroke="#f97316" strokeDasharray="3 3" label={{ value: 'Warning ≤11 cm', fill: '#f97316', fontSize: 9, position: 'insideTopRight' }} />
-              <ReferenceLine y={5} stroke="#dc2626" strokeDasharray="3 3" label={{ value: 'Critical ≤5 cm', fill: '#dc2626', fontSize: 9, position: 'insideTopRight' }} />
+              <ReferenceLine y={DISTANCE_WARNING_CM} stroke="#f97316" strokeDasharray="3 3" label={{ value: `Warning ≤${DISTANCE_WARNING_CM} cm`, fill: '#f97316', fontSize: 9, position: 'insideTopRight' }} />
+              <ReferenceLine y={DISTANCE_CRITICAL_CM} stroke="#dc2626" strokeDasharray="3 3" label={{ value: `Critical ≤${DISTANCE_CRITICAL_CM} cm`, fill: '#dc2626', fontSize: 9, position: 'insideTopRight' }} />
             </>
           ) : isFloodDepthChart ? (
             <>
@@ -170,9 +170,9 @@ export default function IoTDashboard() {
                     <DeviceIcon type={d.sensor_type} />
                     <span className="flex-1 min-w-0 truncate">{d.name}</span>
                     {floodStage === 'critical'
-                      ? <Badge className="bg-red-600 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? 'CRITICAL · ≤5 CM' : 'CRITICAL · 7 FT'}</Badge>
+                      ? <Badge className="bg-red-600 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? `CRITICAL · ≤${DISTANCE_CRITICAL_CM} CM` : 'CRITICAL · 7 FT'}</Badge>
                       : floodStage === 'warning'
-                        ? <Badge className="bg-orange-500 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? 'WARNING · ≤11 CM' : 'WARNING · 5 FT'}</Badge>
+                        ? <Badge className="bg-orange-500 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? `WARNING · ≤${DISTANCE_WARNING_CM} CM` : 'WARNING · 5 FT'}</Badge>
                         : floodStage === 'uncalibrated'
                           ? <Badge variant="outline" className="text-[10px] shrink-0">CALIBRATION NEEDED</Badge>
                           : isAlert && <Badge className="status-open text-[10px] shrink-0">ALERT</Badge>}
@@ -187,7 +187,7 @@ export default function IoTDashboard() {
                       </p>
                       <p className="text-[11px] text-muted-foreground">
                         {d.sensor_type === 'distance'
-                          ? 'Warning: ≤11 cm · Critical: ≤5 cm'
+                          ? `Warning: ≤${DISTANCE_WARNING_CM} cm · Critical: ≤${DISTANCE_CRITICAL_CM} cm`
                           : floodDepth !== null
                             ? 'Warning: 5 ft · Critical: 7 ft'
                             : floodStage === 'uncalibrated'

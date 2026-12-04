@@ -38,9 +38,9 @@ export function GlobalBroadcastAlert() {
   const hasLoadedInitialAlerts = useRef(false);
   const seenNotificationIds = useRef(new Set<string>());
 
-  const playBroadcastSound = useCallback(async () => {
+  const playBroadcastSound = useCallback(async (isCriticalFlood = false) => {
     try {
-      await playSound();
+      await playSound(isCriticalFlood);
     } catch (error) {
       toast.info('The broadcast is displayed, but your browser blocked automatic sound. Tap “Play alert sound” to hear it.', {
         id: 'broadcast-audio-blocked',
@@ -69,7 +69,7 @@ export function GlobalBroadcastAlert() {
       });
       if (newAlerts.length > 0 && (hasLoadedInitialAlerts.current || hasRecentAlert)) {
         void vibrateForForegroundBroadcast();
-        void playBroadcastSound();
+        void playBroadcastSound(newAlerts.some(notification => notification.title.startsWith('Flood Critical')));
       }
       hasLoadedInitialAlerts.current = true;
       setAlerts(current => {
@@ -167,7 +167,7 @@ export function GlobalBroadcastAlert() {
                 </time>
               </div>
               <p className="whitespace-pre-wrap text-sm text-foreground/90">{notification.body}</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void playBroadcastSound()}>
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void playBroadcastSound(isFloodCritical)}>
                 Play alert sound
               </Button>
             </section>

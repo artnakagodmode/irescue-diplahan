@@ -2,6 +2,9 @@ import type { IotDevice } from '@/types/index';
 
 export type FloodStage = 'normal' | 'warning' | 'critical' | 'uncalibrated' | 'unsupported';
 
+export const DISTANCE_WARNING_CM = 25;
+export const DISTANCE_CRITICAL_CM = 15;
+
 export function getFloodDepthFeet(device: IotDevice, reading = device.last_reading): number | null {
   if (reading === null || !Number.isFinite(Number(reading))) return null;
 
@@ -23,8 +26,8 @@ export function getFloodDepthFeet(device: IotDevice, reading = device.last_readi
 export function getFloodStage(device: IotDevice, reading = device.last_reading): FloodStage {
   if (device.sensor_type === 'distance') {
     if (reading === null || !Number.isFinite(Number(reading))) return 'unsupported';
-    if (Number(reading) <= 5) return 'critical';
-    if (Number(reading) <= 11) return 'warning';
+    if (Number(reading) <= DISTANCE_CRITICAL_CM) return 'critical';
+    if (Number(reading) <= DISTANCE_WARNING_CM) return 'warning';
     return 'normal';
   }
   const depthFeet = getFloodDepthFeet(device, reading);

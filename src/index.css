@@ -71,6 +71,37 @@
   line-height: 1.25rem;
 }
 
+/* High-contrast dashboard text: keep status and control colors independent. */
+.dashboard-theme main {
+  color: #0f172a;
+}
+
+.dashboard-theme main h1,
+.dashboard-theme main h2,
+.dashboard-theme main h3,
+.dashboard-theme main h4,
+.dashboard-theme main h5,
+.dashboard-theme main h6,
+.dashboard-theme main p,
+.dashboard-theme main label,
+.dashboard-theme main th,
+.dashboard-theme main td,
+.dashboard-theme main strong,
+.dashboard-theme main dt,
+.dashboard-theme main dd {
+  color: #111827;
+}
+
+.dashboard-theme main .text-slate-300,
+.dashboard-theme main .text-slate-400,
+.dashboard-theme main .text-slate-500,
+.dashboard-theme main .text-slate-600,
+.dashboard-theme main .text-muted-foreground,
+.dashboard-theme main .text-muted-foreground\/60,
+.dashboard-theme main .text-muted-foreground\/70 {
+  color: #111827;
+}
+
 .dashboard-theme th,
 .dashboard-theme td {
   white-space: nowrap;

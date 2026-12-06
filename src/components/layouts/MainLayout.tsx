@@ -1,6 +1,6 @@
 import {
   Activity, AlertTriangle, BarChart2, Bell, BookOpen, ChevronRight, Cpu, FileText, Home,
-  LayoutDashboard, LogOut, Map, Menu, Radio, Settings, Shield, Users, Volume2, X,
+  LayoutDashboard, LogOut, Map, Menu, Phone, Radio, Route, Settings, Shield, Users, Volume2, X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -36,8 +36,11 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Flood Monitoring', href: '/dashboard/iot', icon: Activity, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Evacuation Centers', href: '/dashboard/evacuation', icon: Shield, roles: ['supervisor', 'admin'] },
   { label: 'Broadcast Alert', href: '/dashboard/broadcast', icon: Radio, roles: ['supervisor', 'admin'] },
+  { label: 'Caller / SMS Log', href: '/dashboard/caller-log', icon: Phone, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'Route Guidance', href: '/dashboard/map', icon: Route, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   // Admin
   { label: 'Admin Panel', href: '/admin', icon: BarChart2, roles: ['admin'] },
+  { label: 'Account Approval', href: '/admin/users', icon: Users, roles: ['admin'] },
   { label: 'User Management', href: '/admin/users', icon: Users, roles: ['admin'] },
   { label: 'IoT Devices', href: '/admin/iot-devices', icon: Cpu, roles: ['admin'] },
   { label: 'Audit Logs', href: '/admin/audit', icon: BookOpen, roles: ['admin'] },

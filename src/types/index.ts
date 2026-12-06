@@ -46,7 +46,8 @@ export interface EvacuationCenter {
 
 export interface EmergencyReport {
   id: string;
-  reporter_id: string;
+  reporter_id: string | null;
+  reference_number?: string | null;
   emergency_type: EmergencyType;
   severity: SeverityLevel;
   description: string | null;

@@ -64,6 +64,9 @@ export default function LandingPage() {
             all in one community-centered system.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button size="lg" className="h-11 rounded-lg bg-amber-400 font-semibold text-slate-950 shadow-sm hover:bg-amber-300" asChild>
+              <Link to="/report-emergency">Report Emergency Now <ChevronRight className="ml-1 h-4 w-4" /></Link>
+            </Button>
             <Button size="lg" className="h-11 rounded-lg bg-white font-semibold text-[#89151f] shadow-sm hover:bg-white/90" asChild>
               <Link to="/register">
                 Register as Resident <ChevronRight className="ml-1 h-4 w-4" />

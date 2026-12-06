@@ -62,6 +62,21 @@ export async function submitReport(payload: {
   })());
 }
 
+export async function submitPublicReport(payload: {
+  emergency_type: EmergencyReport['emergency_type']; severity: EmergencyReport['severity'];
+  description: string; latitude: number | null; longitude: number | null;
+  address_text: string; caller_name: string; caller_phone: string;
+}) {
+  return result(apiRequest<EmergencyReport>('public-report', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }));
+}
+
+export async function lookupPublicReport(referenceNumber: string) {
+  return result(apiRequest<EmergencyReport>('public-report-status', {}, { reference_number: referenceNumber }));
+}
+
 export async function getMyReports(_reporterId: string, page = 0, pageSize = 20) {
   const response = await result<{ items: EmergencyReport[]; total: number }>(
     apiRequest('my-reports', {}, { page: String(page + 1), per_page: String(pageSize) }),

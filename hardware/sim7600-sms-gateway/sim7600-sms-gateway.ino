@@ -10,6 +10,7 @@
 constexpr int MODEM_RX_PIN = 16;
 constexpr int MODEM_TX_PIN = 17;
 constexpr unsigned long MODEM_BAUD = 115200;
+constexpr bool ENABLE_SMS_GATEWAY = true;
 constexpr unsigned long POLL_INTERVAL_MS = 10000;
 constexpr int TRIG_PIN = 25;
 constexpr int ECHO_PIN = 26;
@@ -55,16 +56,33 @@ void synchronizeClock() {
   Serial.println("NTP time sync failed; HTTPS requests need a valid clock.");
 }
 
+const char* wifiStatusLabel(wl_status_t status) {
+  switch (status) {
+    case WL_NO_SSID_AVAIL: return "SSID not found";
+    case WL_CONNECT_FAILED: return "connection or authentication failed";
+    case WL_CONNECTION_LOST: return "connection lost";
+    case WL_DISCONNECTED: return "disconnected";
+    case WL_CONNECTED: return "connected";
+    default: return "other Wi-Fi status";
+  }
+}
+
 void connectWiFi() {
   if (WiFi.status() != WL_CONNECTED) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     Serial.print("Connecting to Wi-Fi");
-    while (WiFi.status() != WL_CONNECTED) {
+    const unsigned long started = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - started < 20000) {
       delay(500);
       Serial.print('.');
     }
-    Serial.println();
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.printf("\nWi-Fi connection failed: %s (%d)\n",
+        wifiStatusLabel(WiFi.status()), static_cast<int>(WiFi.status()));
+      return;
+    }
+    Serial.printf("\nWi-Fi connected. IP: %s\n", WiFi.localIP().toString().c_str());
   }
   synchronizeClock();
 }
@@ -289,11 +307,11 @@ void setup() {
   while (apiBase.endsWith("/")) apiBase.remove(apiBase.length() - 1);
   apiBase += "/functions/v1/ldrrmo-api";
 
-  if (!initializeModem()) {
+  if (ENABLE_SMS_GATEWAY && !initializeModem()) {
     Serial.println("SIM7600 did not respond. Check UART wiring, power, and baud rate.");
   }
   connectWiFi();
-  lastPoll = millis() - POLL_INTERVAL_MS;
+  if (ENABLE_SMS_GATEWAY) lastPoll = millis() - POLL_INTERVAL_MS;
 }
 
 void loop() {
@@ -302,7 +320,7 @@ void loop() {
     lastReading = millis();
     uploadDistanceReading();
   }
-  if (millis() - lastPoll >= POLL_INTERVAL_MS) {
+  if (ENABLE_SMS_GATEWAY && millis() - lastPoll >= POLL_INTERVAL_MS) {
     lastPoll = millis();
     pollSmsQueue();
   }

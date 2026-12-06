@@ -2024,6 +2024,54 @@ Deno.serve(async request => {
   if (action === 'health' && request.method === 'GET') return jsonResponse({ status: 'ok' });
 
   try {
+    if (action === 'public-report' && request.method === 'POST') {
+      const body = await readJsonBody(request);
+      const emergencyType = validEnum(body.emergency_type ?? 'other', EMERGENCY_TYPES, 'emergency type');
+      const severity = validEnum(body.severity ?? 'moderate', SEVERITIES, 'severity');
+      const latitude = finiteNumber(body.latitude, -90, 90, 'Latitude', true);
+      const longitude = finiteNumber(body.longitude, -180, 180, 'Longitude', true);
+      if ((latitude === null) !== (longitude === null)) throw new ApiError('Provide both coordinates, or leave both empty.');
+      const address = requiredText(body.address_text, 'Location', 255, true);
+      const callerName = requiredText(body.caller_name, 'Name', 120, true);
+      const callerPhone = requiredText(body.caller_phone, 'Phone', 40);
+      const description = requiredText(body.description, 'Description', 5000);
+      let referenceNumber = `LD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const existing = await one<JsonRecord>('emergency_reports', {
+          select: 'id',
+          reference_number: `eq.${referenceNumber}`,
+        });
+        if (!existing) break;
+        referenceNumber = `LD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      }
+      const report = await insert<JsonRecord>('emergency_reports', {
+        reporter_id: null,
+        reference_number: referenceNumber,
+        emergency_type: emergencyType,
+        severity,
+        description,
+        latitude,
+        longitude,
+        address_text: address,
+        status: 'open',
+        is_caller_report: true,
+        caller_name: callerName,
+        caller_phone: callerPhone,
+      });
+      await audit(null, 'public_emergency_report_submitted', 'emergency_reports', Number(report.id), {
+        reference_number: referenceNumber,
+      });
+      return jsonResponse(report, 201);
+    }
+    if (action === 'public-report-status' && request.method === 'GET') {
+      const referenceNumber = requiredText(url.searchParams.get('reference_number'), 'Reference number', 32)!;
+      const report = await one<JsonRecord>('emergency_reports', {
+        select: 'id,reference_number,emergency_type,severity,description,address_text,status,created_at,updated_at',
+        reference_number: `eq.${referenceNumber.toUpperCase()}`,
+      });
+      if (!report) throw new ApiError('No emergency report was found with that reference number.', 404);
+      return jsonResponse(report);
+    }
     if (action === 'device-reading' && request.method === 'POST') {
       return jsonResponse(await ingestReading(request), 201);
     }

@@ -196,15 +196,16 @@ export async function supabaseApiRequest<T>(
   options: RequestInit = {},
   query: Record<string, string> = {},
 ): Promise<T> {
+  const publicActions = new Set(['public-report', 'public-report-status']);
   const session = await getAuthSession();
-  if (!session) throw new SupabaseRequestError('Sign in to continue.', 401);
+  if (!session && !publicActions.has(action)) throw new SupabaseRequestError('Sign in to continue.', 401);
   const { projectUrl, publicKey } = configuration();
   const url = new URL(`${projectUrl}/functions/v1/ldrrmo-api`);
   url.searchParams.set('action', action);
   Object.entries(query).forEach(([key, value]) => url.searchParams.set(key, value));
   const headers = new Headers(options.headers);
   headers.set('apikey', publicKey);
-  headers.set('Authorization', `Bearer ${session.access_token}`);
+  if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
 
   let response: Response;

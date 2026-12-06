@@ -8,6 +8,9 @@ import LandingPage from '@/pages/LandingPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import NotFound from '@/pages/NotFound';
+import PublicReportPage from '@/pages/PublicReportPage';
+import ReportStatusPage from '@/pages/ReportStatusPage';
+import CallerLogPage from '@/pages/dashboard/CallerLogPage';
 
 // Resident portal
 import ResidentHome from '@/pages/resident/ResidentHome';
@@ -60,6 +63,8 @@ export const routes: RouteConfig[] = [
   { name: 'Landing', path: '/', element: <PublicRoute><LandingPage /></PublicRoute>, public: true },
   { name: 'Login', path: '/login', element: <PublicRoute><LoginPage /></PublicRoute>, public: true },
   { name: 'Register', path: '/register', element: <PublicRoute><RegisterPage /></PublicRoute>, public: true },
+  { name: 'Public Emergency Report', path: '/report-emergency', element: <PublicReportPage />, public: true },
+  { name: 'Report Status', path: '/status', element: <ReportStatusPage />, public: true },
 
   // ── Resident Portal ─────────────────────────────────────────
   { name: 'Resident Home', path: '/resident', element: <Protected roles={RESIDENT_ROLES}><ResidentHome /></Protected> },
@@ -76,6 +81,7 @@ export const routes: RouteConfig[] = [
   { name: 'IoT Dashboard', path: '/dashboard/iot', element: <Protected roles={STAFF_ROLES}><IoTDashboard /></Protected> },
   { name: 'Evacuation Mgmt', path: '/dashboard/evacuation', element: <Protected roles={SUPERVISOR_ROLES}><EvacuationManagement /></Protected> },
   { name: 'Broadcast Alert', path: '/dashboard/broadcast', element: <Protected roles={SUPERVISOR_ROLES}><BroadcastPage /></Protected> },
+  { name: 'Caller Log', path: '/dashboard/caller-log', element: <Protected roles={STAFF_ROLES}><CallerLogPage /></Protected> },
 
   // ── Admin Panel ───────────────────────────────────────────────
   { name: 'Admin Analytics', path: '/admin', element: <Protected roles={ADMIN_ROLES}><AnalyticsDashboard /></Protected> },

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { format } from 'date-fns';
 import {
-  AlertTriangle, Bell, Check, Crosshair, Fullscreen, House, Layers, LocateFixed,
-  Map as MapIcon, RefreshCw, Route, RotateCcw, Search, Undo2, UserPlus, X,
+  AlertTriangle, Bell, Check, Crosshair, Layers, LocateFixed,
+  Map as MapIcon, Maximize2, RefreshCw, Route, RotateCcw, Search, Shield, Undo2, UserPlus, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -461,60 +461,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
               <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-red-700">{openCount} Open Incidents</span>
               <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{inProgressCount} In Progress</span>
             </div>
-            {!embedded && (
-              <div className="grid shrink-0 grid-cols-1 gap-3 border-t border-slate-200 bg-slate-100 p-3 md:grid-cols-3">
-                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
-                  <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900"><MapIcon className="h-4 w-4 text-primary" />Map Overview</h2>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[
-                      { label: 'Road Accidents', value: filteredReports.filter(r => r.emergency_type === 'accident').length, icon: MapIcon, color: 'text-red-600' },
-                      { label: 'Emergency Incidents', value: filteredReports.filter(r => r.emergency_type !== 'accident').length, icon: AlertTriangle, color: 'text-orange-500' },
-                      { label: 'Flood Alerts', value: devices.filter(d => d.status === 'active' && d.last_reading !== null).length, icon: Layers, color: 'text-blue-600' },
-                      { label: 'Evacuation Centers', value: centers.filter(c => c.status === 'active').length, icon: House, color: 'text-emerald-600' },
-                    ].map(item => (
-                      <div key={item.label} className="text-center">
-                        <item.icon className={`mx-auto h-6 w-6 ${item.color}`} />
-                        <p className="mt-1 text-lg font-bold text-slate-900">{item.value}</p>
-                        <p className="text-[10px] font-semibold leading-tight text-slate-600">{item.label}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><AlertTriangle className="h-4 w-4 text-primary" />Recent Incidents</h2>
-                    <span className="text-xs font-bold text-primary">View All →</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {filteredReports.slice(0, 3).map(report => (
-                      <button type="button" key={report.id} onClick={() => setSelected(report)} className="grid w-full grid-cols-[1fr_90px] gap-2 text-left text-xs text-slate-700 hover:bg-slate-50">
-                        <span className="truncate font-semibold capitalize">{report.emergency_type.replace('_', ' ')}</span>
-                        <span className="truncate text-right">{report.address_text || 'Location not provided'}</span>
-                      </button>
-                    ))}
-                    {filteredReports.length === 0 && <p className="py-5 text-center text-xs text-slate-500">No incidents match the selected filters.</p>}
-                  </div>
-                </section>
-                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Bell className="h-4 w-4 text-primary" />Alerts and Notifications</h2>
-                    <span className="text-xs font-bold text-primary">View All →</span>
-                  </div>
-                  <div className="space-y-2">
-                    {devices.filter(d => d.status === 'active').slice(0, 2).map(device => (
-                      <div key={device.id} className="flex items-start gap-2 text-xs">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-800">{device.last_reading === null ? 'No current sensor reading' : 'Sensor reading updated'}</p>
-                          <p className="truncate text-slate-500">{device.name}</p>
-                        </div>
-                      </div>
-                    ))}
-                    {devices.filter(d => d.status === 'active').length === 0 && <p className="py-5 text-center text-xs text-slate-500">No active sensor alerts.</p>}
-                  </div>
-                </section>
-              </div>
-            )}
           </div>
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1.35fr_1fr_1fr_1fr_1fr_auto_auto]">
             <div className="relative">
@@ -555,7 +501,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
             </div>
             <div className="overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg">
               <button type="button" aria-label="Current location" title="Current Location" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={locateUser}><Crosshair className="h-5 w-5" /></button>
-              <button type="button" aria-label="Fullscreen" title="Fullscreen" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={toggleFullscreen}><Fullscreen className="h-5 w-5" /></button>
+              <button type="button" aria-label="Fullscreen" title="Fullscreen" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={toggleFullscreen}><Maximize2 className="h-5 w-5" /></button>
               <button type="button" aria-label="Map layers" title="Map Layers" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={() => setShowLegend(value => !value)}><Layers className="h-5 w-5" /></button>
               <button type="button" aria-label="Reset map view" title="Reset Map View" className="flex h-10 w-10 items-center justify-center text-slate-800 hover:bg-slate-50" onClick={resetMapView}><RotateCcw className="h-5 w-5" /></button>
             </div>

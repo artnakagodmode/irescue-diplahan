@@ -1,14 +1,18 @@
 import L from 'leaflet';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { format } from 'date-fns';
-import { Check, Layers, LocateFixed, RefreshCw, Route, Undo2, UserPlus, X } from 'lucide-react';
+import {
+  AlertTriangle, Bell, Check, Crosshair, Fullscreen, House, Layers, LocateFixed,
+  Map as MapIcon, RefreshCw, Route, RotateCcw, Search, Undo2, UserPlus, X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
 import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
+import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
 import {
   assignResponder, createSafeRoute, dispatchNotification, getAllReports,
   getEvacuationCenters, getIotDevices, getSafeRoutes, getStaffProfiles,
@@ -79,6 +83,11 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const [selected, setSelected] = useState<SelectedReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [showLegend, setShowLegend] = useState(true);
+  const [searchText, setSearchText] = useState('');
+  const [barangayFilter, setBarangayFilter] = useState('all');
+  const [incidentFilter, setIncidentFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('7');
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [responderId, setResponderId] = useState('');
   const [dispatching, setDispatching] = useState(false);
@@ -209,7 +218,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     const reportLayer = layerRef.current;
     if (!reportLayer) return;
     reportLayer.clearLayers();
-    reports.forEach(r => {
+    filteredReports.forEach(r => {
       if (r.status !== 'open' && r.status !== 'in_progress') return;
       if (r.latitude === null || r.longitude === null) return;
       L.circleMarker([r.latitude, r.longitude], {
@@ -257,7 +266,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .bindTooltip(c.name, { direction: 'top' })
         .addTo(reportLayer);
     });
-  }, [reports, centers, devices, pulsingReportIds, canAssignResponders, startRouteDrawing]);
+  }, [filteredReports, reports, centers, devices, pulsingReportIds, canAssignResponders, startRouteDrawing]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -400,44 +409,169 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     setSavingRoute(false);
   };
 
-  const openCount = reports.filter(r => r.status === 'open').length;
-  const inProgressCount = reports.filter(r => r.status === 'in_progress').length;
+  const filteredReports = useMemo(() => reports.filter(report => {
+    const query = searchText.trim().toLowerCase();
+    if (query && !`${report.emergency_type} ${report.address_text ?? ''} ${report.description ?? ''}`.toLowerCase().includes(query)) return false;
+    if (incidentFilter !== 'all' && report.emergency_type !== incidentFilter) return false;
+    if (statusFilter !== 'all' && report.status !== statusFilter) return false;
+    if (barangayFilter !== 'all') {
+      const address = (report.address_text ?? '').toLowerCase();
+      if (!address.includes(barangayFilter.toLowerCase())) return false;
+    }
+    if (dateFilter !== 'all') {
+      const days = Number(dateFilter);
+      if (Number.isFinite(days) && Date.now() - new Date(report.created_at).getTime() > days * 24 * 60 * 60 * 1000) return false;
+    }
+    return true;
+  }), [reports, searchText, incidentFilter, statusFilter, barangayFilter, dateFilter]);
+
+  const openCount = filteredReports.filter(r => r.status === 'open').length;
+  const inProgressCount = filteredReports.filter(r => r.status === 'in_progress').length;
+  const resetMapView = () => mapRef.current?.fitBounds(DIPLAHAN_BOUNDS, { padding: [16, 16] });
+  const locateUser = () => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by this browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      position => mapRef.current?.setView([position.coords.latitude, position.coords.longitude], 16),
+      () => toast.error('Could not access your current location.'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+  const toggleFullscreen = () => {
+    const element = mapRef.current?.getContainer();
+    if (!element) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void element.requestFullscreen();
+  };
 
   return (
     <div className={embedded
       ? 'flex h-full min-h-[390px] flex-col overflow-hidden rounded-md border border-border bg-card shadow-sm'
-      : 'flex h-[calc(100vh-56px)] flex-col'}>
-      {/* Top bar */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0 gap-3">
-        <div>
-          <h1 className="text-base font-bold">{embedded ? 'GIS Map - Incident & Flood Monitoring' : 'Live GIS Incident Map'}</h1>
-          <div className="flex items-center gap-3 mt-0.5">
-            <span className="text-[11px] text-muted-foreground">
-              <span className="text-[hsl(var(--severity-critical))] font-medium">{openCount}</span> open ·{' '}
-              <span className="text-[hsl(var(--severity-high))] font-medium">{inProgressCount}</span> in progress
-            </span>
+      : 'flex h-[calc(100vh-56px)] min-h-[680px] flex-col bg-slate-100'}>
+      {!embedded && (
+        <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">GIS Map</h1>
+              <p className="text-xs font-medium text-slate-600">Real-Time Monitoring and Incident Mapping</p>
+            </div>
+            <div className="hidden items-center gap-2 sm:flex">
+              <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-red-700">{openCount} Open Incidents</span>
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{inProgressCount} In Progress</span>
+            </div>
+            {!embedded && (
+              <div className="grid shrink-0 grid-cols-1 gap-3 border-t border-slate-200 bg-slate-100 p-3 md:grid-cols-3">
+                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+                  <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900"><MapIcon className="h-4 w-4 text-primary" />Map Overview</h2>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[
+                      { label: 'Road Accidents', value: filteredReports.filter(r => r.emergency_type === 'accident').length, icon: MapIcon, color: 'text-red-600' },
+                      { label: 'Emergency Incidents', value: filteredReports.filter(r => r.emergency_type !== 'accident').length, icon: AlertTriangle, color: 'text-orange-500' },
+                      { label: 'Flood Alerts', value: devices.filter(d => d.status === 'active' && d.last_reading !== null).length, icon: Layers, color: 'text-blue-600' },
+                      { label: 'Evacuation Centers', value: centers.filter(c => c.status === 'active').length, icon: House, color: 'text-emerald-600' },
+                    ].map(item => (
+                      <div key={item.label} className="text-center">
+                        <item.icon className={`mx-auto h-6 w-6 ${item.color}`} />
+                        <p className="mt-1 text-lg font-bold text-slate-900">{item.value}</p>
+                        <p className="text-[10px] font-semibold leading-tight text-slate-600">{item.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><AlertTriangle className="h-4 w-4 text-primary" />Recent Incidents</h2>
+                    <span className="text-xs font-bold text-primary">View All →</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {filteredReports.slice(0, 3).map(report => (
+                      <button type="button" key={report.id} onClick={() => setSelected(report)} className="grid w-full grid-cols-[1fr_90px] gap-2 text-left text-xs text-slate-700 hover:bg-slate-50">
+                        <span className="truncate font-semibold capitalize">{report.emergency_type.replace('_', ' ')}</span>
+                        <span className="truncate text-right">{report.address_text || 'Location not provided'}</span>
+                      </button>
+                    ))}
+                    {filteredReports.length === 0 && <p className="py-5 text-center text-xs text-slate-500">No incidents match the selected filters.</p>}
+                  </div>
+                </section>
+                <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Bell className="h-4 w-4 text-primary" />Alerts and Notifications</h2>
+                    <span className="text-xs font-bold text-primary">View All →</span>
+                  </div>
+                  <div className="space-y-2">
+                    {devices.filter(d => d.status === 'active').slice(0, 2).map(device => (
+                      <div key={device.id} className="flex items-start gap-2 text-xs">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-800">{device.last_reading === null ? 'No current sensor reading' : 'Sensor reading updated'}</p>
+                          <p className="truncate text-slate-500">{device.name}</p>
+                        </div>
+                      </div>
+                    ))}
+                    {devices.filter(d => d.status === 'active').length === 0 && <p className="py-5 text-center text-xs text-slate-500">No active sensor alerts.</p>}
+                  </div>
+                </section>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1.35fr_1fr_1fr_1fr_1fr_auto_auto]">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Input value={searchText} onChange={event => setSearchText(event.target.value)} placeholder="Search Location" className="h-10 pl-9" aria-label="Search Location" />
+            </div>
+            <Select value={barangayFilter} onValueChange={setBarangayFilter}>
+              <SelectTrigger className="h-10"><SelectValue placeholder="Select Barangay" /></SelectTrigger>
+              <SelectContent>{['all', ...DIPLAHAN_BARANGAYS].map(value => <SelectItem key={value} value={value}>{value === 'all' ? 'All Barangays' : value}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={incidentFilter} onValueChange={setIncidentFilter}>
+              <SelectTrigger className="h-10"><SelectValue placeholder="Incident Type" /></SelectTrigger>
+              <SelectContent>{['all', 'accident', 'fire', 'flood', 'medical', 'landslide', 'earthquake', 'other'].map(value => <SelectItem key={value} value={value}>{value === 'all' ? 'All Incident Types' : value.charAt(0).toUpperCase() + value.slice(1)}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="h-10"><SelectValue placeholder="Incident Status" /></SelectTrigger>
+              <SelectContent>{['all', 'open', 'in_progress', 'resolved', 'closed'].map(value => <SelectItem key={value} value={value}>{value === 'all' ? 'All Statuses' : value.replace('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase())}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={dateFilter} onValueChange={setDateFilter}>
+              <SelectTrigger className="h-10"><SelectValue placeholder="Date Range" /></SelectTrigger>
+              <SelectContent><SelectItem value="7">Last 7 Days</SelectItem><SelectItem value="30">Last 30 Days</SelectItem><SelectItem value="365">Last 12 Months</SelectItem><SelectItem value="all">All Dates</SelectItem></SelectContent>
+            </Select>
+            <Button className="h-10 px-5"><Search className="mr-2 h-4 w-4" />Search</Button>
+            <Button variant="outline" className="h-10 px-4" onClick={() => { setSearchText(''); setBarangayFilter('all'); setIncidentFilter('all'); setStatusFilter('all'); setDateFilter('7'); }}>
+              <RotateCcw className="mr-2 h-4 w-4" />Reset
+            </Button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="h-8 px-3 text-xs" onClick={() => setShowLegend(v => !v)}>
-            <Layers className="h-3.5 w-3.5 mr-1" />Map Filters and Legend
-          </Button>
-          <Button variant="outline" size="sm" className="h-8 w-8 p-0" onClick={loadData} disabled={loading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </Button>
-        </div>
-      </div>
+      )}
 
       <div className="flex-1 min-h-0 relative">
         <div ref={mapDivRef} className="absolute inset-0" />
+        {!embedded && (
+          <div className="absolute right-3 top-3 z-[1000] flex flex-col gap-1">
+            <div className="overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg">
+              <button type="button" aria-label="Zoom in" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-xl font-bold text-slate-800 hover:bg-slate-50" onClick={() => mapRef.current?.zoomIn()}>+</button>
+              <button type="button" aria-label="Zoom out" className="flex h-10 w-10 items-center justify-center text-xl font-bold text-slate-800 hover:bg-slate-50" onClick={() => mapRef.current?.zoomOut()}>−</button>
+            </div>
+            <div className="overflow-hidden rounded-lg border border-slate-300 bg-white shadow-lg">
+              <button type="button" aria-label="Current location" title="Current Location" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={locateUser}><Crosshair className="h-5 w-5" /></button>
+              <button type="button" aria-label="Fullscreen" title="Fullscreen" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={toggleFullscreen}><Fullscreen className="h-5 w-5" /></button>
+              <button type="button" aria-label="Map layers" title="Map Layers" className="flex h-10 w-10 items-center justify-center border-b border-slate-200 text-slate-800 hover:bg-slate-50" onClick={() => setShowLegend(value => !value)}><Layers className="h-5 w-5" /></button>
+              <button type="button" aria-label="Reset map view" title="Reset Map View" className="flex h-10 w-10 items-center justify-center text-slate-800 hover:bg-slate-50" onClick={resetMapView}><RotateCcw className="h-5 w-5" /></button>
+            </div>
+          </div>
+        )}
 
         {/* Legend */}
         {showLegend && (
           <div className="absolute bottom-4 left-3 z-[1000] min-w-[160px] rounded border border-slate-200 bg-white/95 p-3 text-slate-700 shadow-lg backdrop-blur">
-            <p className="text-sm font-bold mb-2">Map Filters and Legend</p>
-            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-red-700 ring-2 ring-red-100" />Accident Location / Emergency Incident</div>
+            <p className="text-sm font-bold mb-2">Map Legend</p>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-red-700 ring-2 ring-red-100" />Road Accident</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-orange-500 ring-2 ring-orange-100" />Emergency Incident</div>
             <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-blue-600 ring-2 ring-blue-100" />Flood Monitoring Station</div>
-            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-slate-500 ring-2 ring-slate-100" />Evacuation Center</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-emerald-600 ring-2 ring-emerald-100" />Evacuation Center</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-yellow-400 ring-2 ring-yellow-100" />High-Risk Area</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-purple-600 ring-2 ring-purple-100" />Medical Emergency</div>
             <div className="flex items-center gap-2 text-sm"><span className="h-0 w-5 border-t-2 border-dashed border-slate-500" />Municipal Boundary</div>
           </div>
         )}

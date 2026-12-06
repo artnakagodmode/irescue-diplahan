@@ -22,7 +22,7 @@ const features = [
 export default function LandingPage() {
   return (
     <div className="dashboard-theme min-h-screen bg-[#f2f4f5] text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#74151d] text-white shadow-sm">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0f172a] text-white shadow-sm">
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="inline-flex items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
             <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/70 bg-white shadow-sm">
@@ -45,7 +45,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <section className="relative isolate overflow-hidden bg-[#74151d] text-white">
+      <section className="relative isolate overflow-hidden bg-[#10233f] text-white">
         <div className="tactical-grid pointer-events-none absolute inset-0 opacity-20" />
         <div className="pointer-events-none absolute -right-36 top-[-12rem] h-[34rem] w-[34rem] rounded-full border border-white/10" />
         <div className="pointer-events-none absolute -right-16 top-[-8rem] h-[25rem] w-[25rem] rounded-full border border-white/10" />

@@ -27,6 +27,7 @@ import IncomingReports from '@/pages/dashboard/IncomingReports';
 import IoTDashboard from '@/pages/dashboard/IoTDashboard';
 import EvacuationManagement from '@/pages/dashboard/EvacuationManagement';
 import BroadcastPage from '@/pages/dashboard/BroadcastPage';
+import EmergencyContactsPage from '@/pages/dashboard/EmergencyContactsPage';
 
 // Admin panel
 import AdminHome from '@/pages/admin/AdminHome';
@@ -82,6 +83,9 @@ export const routes: RouteConfig[] = [
   { name: 'Evacuation Mgmt', path: '/dashboard/evacuation', element: <Protected roles={SUPERVISOR_ROLES}><EvacuationManagement /></Protected> },
   { name: 'Broadcast Alert', path: '/dashboard/broadcast', element: <Protected roles={SUPERVISOR_ROLES}><BroadcastPage /></Protected> },
   { name: 'Caller Log', path: '/dashboard/caller-log', element: <Protected roles={STAFF_ROLES}><CallerLogPage /></Protected> },
+  { name: 'Notifications', path: '/dashboard/notifications', element: <Protected roles={STAFF_ROLES}><ResidentNotifications /></Protected> },
+  { name: 'Route Guidance', path: '/dashboard/route-guidance', element: <Protected roles={STAFF_ROLES}><DashboardMap /></Protected> },
+  { name: 'Emergency Contacts', path: '/dashboard/contacts', element: <Protected roles={STAFF_ROLES}><EmergencyContactsPage /></Protected> },
 
   // ── Admin Panel ───────────────────────────────────────────────
   { name: 'Admin Analytics', path: '/admin', element: <Protected roles={ADMIN_ROLES}><AnalyticsDashboard /></Protected> },

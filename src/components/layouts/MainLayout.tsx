@@ -31,13 +31,15 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Notifications', href: '/resident/notifications', icon: Bell, roles: ['resident', 'ldrrmo_staff', 'supervisor', 'admin'] },
   // Staff/Supervisor
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
-  { label: 'Map View', href: '/dashboard/map', icon: Map, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
-  { label: 'Emergency Reports', href: '/dashboard/reports', icon: FileText, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'GIS Map', href: '/dashboard/map', icon: Map, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'Incident Reports', href: '/dashboard/reports', icon: AlertTriangle, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Flood Monitoring', href: '/dashboard/iot', icon: Activity, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Evacuation Centers', href: '/dashboard/evacuation', icon: Shield, roles: ['supervisor', 'admin'] },
   { label: 'Broadcast Alert', href: '/dashboard/broadcast', icon: Radio, roles: ['supervisor', 'admin'] },
+  { label: 'Notifications', href: '/dashboard/notifications', icon: Bell, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Caller / SMS Log', href: '/dashboard/caller-log', icon: Phone, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
-  { label: 'Route Guidance', href: '/dashboard/map', icon: Route, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'Route Guidance', href: '/dashboard/route-guidance', icon: Route, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'Emergency Contacts', href: '/dashboard/contacts', icon: Phone, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   // Admin
   { label: 'Admin Panel', href: '/admin', icon: BarChart2, roles: ['admin'] },
   { label: 'Account Approval', href: '/admin/users', icon: Users, roles: ['admin'] },
@@ -174,7 +176,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
     <div className="dashboard-theme flex min-h-screen w-full flex-col bg-background">
       <GlobalBroadcastAlert />
       <PushNotificationOptIn />
-      <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-[#74151d] px-3 text-white shadow-sm sm:px-5">
+      <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-[#0f172a] px-3 text-white shadow-sm sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="md:hidden">
             <Button

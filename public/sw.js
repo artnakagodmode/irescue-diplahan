@@ -3,7 +3,7 @@
  * Provides an offline fallback for the SPA shell and cache-first static assets.
  */
 
-const CACHE_NAME = 'ldrrmo-v3';
+const CACHE_NAME = 'ldrrmo-v4';
 
 const STATIC_URLS = [
   '/',

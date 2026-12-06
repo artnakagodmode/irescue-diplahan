@@ -93,24 +93,24 @@ export default function PublicReportPage() {
         </div>
         <div className="space-y-4 p-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="mb-1 block text-xs font-semibold">Emergency type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger><SelectContent>{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
-            <div><label className="mb-1 block text-xs font-semibold">Severity</label><Select value={severity} onValueChange={setSeverity}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['low','moderate','high','critical'].map(level => <SelectItem key={level} value={level} className="capitalize">{level}</SelectItem>)}</SelectContent></Select></div>
+            <div><label className="mb-1 block text-sm font-semibold">Incident Type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger><SelectValue placeholder="Select incident type" /></SelectTrigger><SelectContent>{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
+            <div><label className="mb-1 block text-sm font-semibold">Severity Level</label><Select value={severity} onValueChange={setSeverity}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['low','moderate','high','critical'].map(level => <SelectItem key={level} value={level} className="capitalize">{level}</SelectItem>)}</SelectContent></Select></div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="mb-1 block text-xs font-semibold">Name</label><Input value={callerName} onChange={event => setCallerName(event.target.value)} placeholder="Optional" /></div>
-            <div><label className="mb-1 block text-xs font-semibold">Phone number *</label><Input value={callerPhone} onChange={event => setCallerPhone(event.target.value)} placeholder="09XXXXXXXXX" /></div>
+            <div><label className="mb-1 block text-sm font-semibold">Reporter Name</label><Input value={callerName} onChange={event => setCallerName(event.target.value)} placeholder="Full name (optional)" /></div>
+            <div><label className="mb-1 block text-sm font-semibold">Reporter Phone Number *</label><Input value={callerPhone} onChange={event => setCallerPhone(event.target.value)} placeholder="09XXXXXXXXX" /></div>
           </div>
-          <div><label className="mb-1 block text-xs font-semibold">Location or barangay</label><Input value={address} onChange={event => setAddress(event.target.value)} placeholder="Barangay, street, landmark" /></div>
+          <div><label className="mb-1 block text-sm font-semibold">Barangay and Incident Location</label><Input value={address} onChange={event => setAddress(event.target.value)} placeholder="Barangay, street, landmark" /></div>
           <div>
             <Button type="button" variant="outline" className="w-full" onClick={detectLocation} disabled={gpsLoading}>
               {gpsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MapPin className="mr-2 h-4 w-4" />}
-              {coords ? 'GPS location captured' : 'Use my current GPS location'}
+              {coords ? 'Current GPS Location Captured' : 'Use My Current GPS Location'}
             </Button>
-            {coords && <p className="mt-1 text-center text-[10px] text-slate-500">{coords.latitude.toFixed(6)}, {coords.longitude.toFixed(6)}</p>}
+            {coords && <p className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700"><span><strong>Latitude:</strong> {coords.latitude.toFixed(6)}</span><span><strong>Longitude:</strong> {coords.longitude.toFixed(6)}</span></p>}
           </div>
-          <div><label className="mb-1 block text-xs font-semibold">Emergency description *</label><Textarea value={description} onChange={event => setDescription(event.target.value)} className="min-h-28" placeholder="Describe what happened, people involved, and immediate hazards." /></div>
+          <div><label className="mb-1 block text-sm font-semibold">Incident Description *</label><Textarea value={description} onChange={event => setDescription(event.target.value)} className="min-h-28" placeholder="Describe what happened, people involved, and immediate hazards." /></div>
           <Button className="w-full" onClick={() => void submit()} disabled={submitting}>
-            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{submitting ? 'Submitting...' : 'Submit emergency report'}
+            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}            {submitting ? 'Submitting Emergency Report...' : 'Submit Emergency Report'}
           </Button>
         </div>
       </div>

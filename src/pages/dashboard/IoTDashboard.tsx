@@ -111,9 +111,9 @@ export default function IoTDashboard() {
           <p className="text-xs uppercase tracking-widest text-muted-foreground mb-1">Operations Center</p>
           <h1 className="text-xl font-bold flex items-center gap-2">
             <Activity className="h-5 w-5 text-primary shrink-0" />
-            IoT Flood Monitor
+            Flood Monitoring - Water Level
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">{devices.length} sensor{devices.length !== 1 ? 's' : ''} registered</p>
+          <p className="text-sm text-muted-foreground mt-1">{devices.length} monitoring station{devices.length !== 1 ? 's' : ''} registered</p>
         </div>
         <Button variant="outline" size="sm" className="h-8 w-8 p-0 shrink-0" onClick={loadAll} disabled={loading}>
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -168,19 +168,20 @@ export default function IoTDashboard() {
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <StatusDot status={d.status} stage={floodStage} isAlert={isAlert} />
                     <DeviceIcon type={d.sensor_type} />
-                    <span className="flex-1 min-w-0 truncate">{d.name}</span>
+                    <span className="flex-1 min-w-0 break-words">{d.name}</span>
                     {floodStage === 'critical'
-                      ? <Badge className="bg-red-600 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? `CRITICAL · ≤${DISTANCE_CRITICAL_CM} CM` : 'CRITICAL · 7 FT'}</Badge>
+                      ? <Badge className="bg-red-600 text-xs text-white shrink-0 whitespace-normal">{d.sensor_type === 'distance' ? `Critical Water Level · ≤${DISTANCE_CRITICAL_CM} cm` : 'Critical Water Level · 7 ft'}</Badge>
                       : floodStage === 'warning'
-                        ? <Badge className="bg-orange-500 text-[10px] text-white shrink-0">{d.sensor_type === 'distance' ? `WARNING · ≤${DISTANCE_WARNING_CM} CM` : 'WARNING · 5 FT'}</Badge>
+                        ? <Badge className="bg-orange-500 text-xs text-white shrink-0 whitespace-normal">{d.sensor_type === 'distance' ? `High Water Level · ≤${DISTANCE_WARNING_CM} cm` : 'High Water Level · 5 ft'}</Badge>
                         : floodStage === 'uncalibrated'
-                          ? <Badge variant="outline" className="text-[10px] shrink-0">CALIBRATION NEEDED</Badge>
-                          : isAlert && <Badge className="status-open text-[10px] shrink-0">ALERT</Badge>}
+                          ? <Badge variant="outline" className="text-xs shrink-0 whitespace-normal">Calibration Needed</Badge>
+                          : isAlert && <Badge className="status-open text-xs shrink-0 whitespace-normal">Alert</Badge>}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="px-5 pb-4">
                   <div className="flex items-end justify-between gap-3 mb-1">
                     <div>
+                      <p className="text-sm font-semibold text-slate-700">Current Water Level</p>
                       <p className="text-2xl font-bold">
                         {floodDepth !== null ? floodDepth.toFixed(2) : d.last_reading !== null ? d.last_reading.toFixed(2) : '—'}
                         <span className="text-sm font-normal text-muted-foreground ml-1">{floodDepth !== null ? 'ft' : d.alert_unit}</span>
@@ -197,8 +198,11 @@ export default function IoTDashboard() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px] text-muted-foreground/60 uppercase tracking-widest">{d.sensor_type.replace('_', ' ')}</p>
-                      <p className="text-[10px] text-muted-foreground/60">{d.device_code}</p>
+                      <p className="text-xs font-semibold text-slate-700">Monitoring Station</p>
+                      <p className="text-xs text-slate-600">{d.name}</p>
+                      <p className="mt-1 text-xs text-slate-700"><strong>Sensor Connection Status:</strong> {d.status === 'active' ? 'Connected' : 'Offline'}</p>
+                      <p className="text-xs text-slate-600"><strong>Latest Sensor Reading:</strong> {d.last_reading === null ? 'No current reading' : d.last_reading.toFixed(2)}</p>
+                      <p className="text-xs text-slate-600"><strong>Last Sensor Update:</strong> {d.last_reading_at ? format(new Date(d.last_reading_at), 'MMM d, yyyy h:mm a') : 'No update recorded'}</p>
                     </div>
                   </div>
                   {devReadings.length > 0 ? (

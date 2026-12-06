@@ -389,9 +389,11 @@ export default function ReportEmergency() {
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                       <div>
                         <p className="font-semibold">Location captured</p>
-                        <p className="mt-1 break-all text-xs text-slate-700">
-                          {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)} · accuracy about {Math.round(coords.accuracy)} m
-                        </p>
+                        <div className="mt-2 grid gap-1 text-xs text-slate-700">
+                          <p><strong>Latitude:</strong> {coords.lat.toFixed(6)}</p>
+                          <p><strong>Longitude:</strong> {coords.lng.toFixed(6)}</p>
+                          <p><strong>GPS Accuracy:</strong> about {Math.round(coords.accuracy)} m</p>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -504,7 +506,7 @@ export default function ReportEmergency() {
 
               <FormField control={form.control} name="emergency_type" render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-slate-900">Emergency Type</FormLabel>
+                  <FormLabel className="text-sm font-semibold text-slate-900">Incident Type</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value ?? ''}>
                     <FormControl><SelectTrigger className="border-slate-300 bg-white text-slate-900"><SelectValue placeholder="Select type…" /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -517,7 +519,7 @@ export default function ReportEmergency() {
 
               <FormField control={form.control} name="severity" render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-slate-900">Severity Level</FormLabel>
+                  <FormLabel className="text-sm font-semibold text-slate-900">Severity Level</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value ?? ''}>
                     <FormControl><SelectTrigger className="border-slate-300 bg-white text-slate-900"><SelectValue placeholder="Select severity…" /></SelectTrigger></FormControl>
                     <SelectContent>
@@ -534,7 +536,7 @@ export default function ReportEmergency() {
 
               <FormField control={form.control} name="description" render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-slate-900">Description</FormLabel>
+                  <FormLabel className="text-sm font-semibold text-slate-900">Incident Description</FormLabel>
                   <FormControl>
                     <Textarea
                       placeholder="Describe the emergency situation, number of people affected, and any other relevant details…"
@@ -547,7 +549,7 @@ export default function ReportEmergency() {
               )} />
 
               <div>
-                <p className="mb-2 text-sm font-medium text-slate-900">Photo Evidence <span className="font-normal text-slate-700">(optional)</span></p>
+                <p className="mb-2 text-sm font-semibold text-slate-900">Upload Incident Photo <span className="font-normal text-slate-700">(optional)</span></p>
                 {photoPreview ? (
                   <div className="relative aspect-video w-full overflow-hidden rounded border border-slate-300 bg-slate-100">
                     <img src={photoPreview} alt="Preview" className="h-full w-full object-cover" />
@@ -558,7 +560,7 @@ export default function ReportEmergency() {
                 ) : (
                   <button type="button" onClick={() => fileRef.current?.click()} className="flex w-full flex-col items-center gap-2 rounded border border-dashed border-slate-300 p-8 text-slate-800 transition-colors hover:border-[#89151f]/50 hover:bg-[#89151f]/5">
                     <Upload className="h-5 w-5" />
-                    <span className="text-xs">Click to attach photo (max 5MB)</span>
+                    <span className="text-sm font-semibold">Capture Photo or Upload Incident Photo (max 5MB)</span>
                   </button>
                 )}
                 <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
@@ -578,7 +580,7 @@ export default function ReportEmergency() {
                 <Button type="submit" className="flex-1 bg-[#89151f] text-white hover:bg-[#70111a]" disabled={submitting || uploading}>
                   {submitting
                     ? <Loader2 className="h-4 w-4 animate-spin" />
-                    : <><AlertTriangle className="mr-2 h-4 w-4" />Submit Report</>
+                    : <><AlertTriangle className="mr-2 h-4 w-4" />Submit Emergency Report</>
                   }
                 </Button>
               </div>

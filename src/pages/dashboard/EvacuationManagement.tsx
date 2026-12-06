@@ -105,10 +105,10 @@ export default function EvacuationManagement() {
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3 mt-2">
                 <FormField control={form.control} name="name" render={({ field }) => (
-                  <FormItem><FormLabel>Name</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel className="text-sm font-semibold">Evacuation Center Name</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
                 <FormField control={form.control} name="address" render={({ field }) => (
-                  <FormItem><FormLabel>Address</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
+                  <FormItem><FormLabel className="text-sm font-semibold">Complete Address</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
                 )} />
                 <div className="grid grid-cols-2 gap-3">
                   <FormField control={form.control} name="latitude" render={({ field }) => (
@@ -120,18 +120,18 @@ export default function EvacuationManagement() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <FormField control={form.control} name="capacity" render={({ field }) => (
-                    <FormItem><FormLabel>Capacity</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
+                    <FormItem><FormLabel className="text-sm font-semibold">Maximum Capacity</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl><FormMessage /></FormItem>
                   )} />
                   <FormField control={form.control} name="current_occupancy" render={({ field }) => (
-                    <FormItem><FormLabel>Current Occupancy</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl></FormItem>
+                    <FormItem><FormLabel className="text-sm font-semibold">Current Number of Evacuees</FormLabel><FormControl><Input type="number" className="px-3" {...field} /></FormControl></FormItem>
                   )} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <FormField control={form.control} name="contact_person" render={({ field }) => (
-                    <FormItem><FormLabel>Contact Person</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
+                    <FormItem><FormLabel className="text-sm font-semibold">Contact Person</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
                   )} />
                   <FormField control={form.control} name="contact_number" render={({ field }) => (
-                    <FormItem><FormLabel>Contact Number</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
+                    <FormItem><FormLabel className="text-sm font-semibold">Contact Number</FormLabel><FormControl><Input className="px-3" {...field} /></FormControl></FormItem>
                   )} />
                 </div>
                 <Button type="submit" className="w-full" disabled={saving}>
@@ -160,7 +160,7 @@ export default function EvacuationManagement() {
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1.5 col-span-2"><MapPin className="h-3 w-3 shrink-0" />{c.address}</span>
-                  <span className="flex items-center gap-1.5"><Users className="h-3 w-3" />{c.current_occupancy}/{c.capacity} occupancy</span>
+                  <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5 shrink-0" /><span><strong>Evacuees:</strong> {c.current_occupancy} / <strong>Maximum Capacity:</strong> {c.capacity} / <strong>Available Spaces:</strong> {Math.max(0, c.capacity - c.current_occupancy)}</span></span>
                   {c.contact_number && <span className="flex items-center gap-1.5"><Phone className="h-3 w-3" />{c.contact_number}</span>}
                 </div>
               </CardContent>

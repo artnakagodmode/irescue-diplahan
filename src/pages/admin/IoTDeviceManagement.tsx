@@ -260,7 +260,7 @@ export default function IoTDeviceManagement() {
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className={`h-2.5 w-2.5 rounded-full shrink-0 ${d.status === 'active' ? 'bg-[hsl(var(--severity-low))]' : 'bg-muted-foreground/40'}`} />
-                      <h3 className="text-sm font-semibold truncate">{d.name}</h3>
+                      <h3 className="text-sm font-semibold break-words">{d.name}</h3>
                     </div>
                     <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => openEdit(d)}>
                       <Pencil className="h-3.5 w-3.5" />

@@ -321,7 +321,7 @@ export default function IncomingReports() {
                           <span className={`rounded px-1 py-0.5 font-medium status-${h.new_status} text-[10px]`}>{h.new_status.replace('_',' ')}</span>
                           <span>by {h.profiles?.full_name ?? '—'}</span>
                           <span>· {format(new Date(h.created_at), 'MMM d, h:mm a')}</span>
-                          {h.notes && <span className="truncate opacity-70">· {h.notes}</span>}
+                          {h.notes && <span className="break-words opacity-70">· {h.notes}</span>}
                         </div>
                       ))}
                     </div>

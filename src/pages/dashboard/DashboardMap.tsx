@@ -410,7 +410,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
       {/* Top bar */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0 gap-3">
         <div>
-          <h1 className="text-sm font-bold">{embedded ? 'Incident & Flood Monitoring Map' : 'Live Incident Map'}</h1>
+          <h1 className="text-base font-bold">{embedded ? 'GIS Map - Incident & Flood Monitoring' : 'Live GIS Incident Map'}</h1>
           <div className="flex items-center gap-3 mt-0.5">
             <span className="text-[11px] text-muted-foreground">
               <span className="text-[hsl(var(--severity-critical))] font-medium">{openCount}</span> open ·{' '}
@@ -420,7 +420,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" className="h-8 px-3 text-xs" onClick={() => setShowLegend(v => !v)}>
-            <Layers className="h-3.5 w-3.5 mr-1" />Legend
+            <Layers className="h-3.5 w-3.5 mr-1" />Map Filters and Legend
           </Button>
           <Button variant="outline" size="sm" className="h-8 w-8 p-0" onClick={loadData} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -434,11 +434,11 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         {/* Legend */}
         {showLegend && (
           <div className="absolute bottom-4 left-3 z-[1000] min-w-[160px] rounded border border-slate-200 bg-white/95 p-3 text-slate-700 shadow-lg backdrop-blur">
-            <p className="text-xs font-semibold mb-2">Legend</p>
-            <div className="mb-1 flex items-center gap-2 text-xs"><span className="h-3 w-3 rounded-full bg-red-700 ring-2 ring-red-100" />Emergency report</div>
-            <div className="mb-1 flex items-center gap-2 text-xs"><span className="h-3 w-3 rounded-full bg-blue-600 ring-2 ring-blue-100" />Flood sensor</div>
-            <div className="mb-1 flex items-center gap-2 text-xs"><span className="h-3 w-3 rounded-full bg-slate-500 ring-2 ring-slate-100" />Evacuation center</div>
-            <div className="flex items-center gap-2 text-xs"><span className="h-0 w-5 border-t-2 border-dashed border-slate-500" />Municipal boundary</div>
+            <p className="text-sm font-bold mb-2">Map Filters and Legend</p>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-red-700 ring-2 ring-red-100" />Accident Location / Emergency Incident</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-blue-600 ring-2 ring-blue-100" />Flood Monitoring Station</div>
+            <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-slate-500 ring-2 ring-slate-100" />Evacuation Center</div>
+            <div className="flex items-center gap-2 text-sm"><span className="h-0 w-5 border-t-2 border-dashed border-slate-500" />Municipal Boundary</div>
           </div>
         )}
 
@@ -447,29 +447,29 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
           <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-80 max-h-[calc(100%-2rem)] overflow-y-auto z-[1000] rounded border border-slate-300 bg-white p-4 text-black shadow-lg">
             <div className="flex items-start justify-between gap-2 mb-3">
               <h3 className="text-sm font-bold capitalize">{selected.emergency_type} Emergency</h3>
-              <button onClick={() => setSelected(null)} className="text-slate-600 hover:text-black">
-                <X className="h-4 w-4" />
+              <button onClick={() => setSelected(null)} className="inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:text-black">
+                <X className="h-4 w-4" />Close
               </button>
             </div>
             <div className="space-y-1.5 text-xs">
               <div className="flex gap-2">
-                <span className="w-16 shrink-0 text-slate-700">Severity</span>
+                <span className="w-20 shrink-0 text-slate-700">Severity</span>
                 <span className={`severity-${selected.severity} font-medium capitalize`}>{selected.severity}</span>
               </div>
               <div className="flex gap-2">
-                <span className="text-muted-foreground w-16 shrink-0">Status</span>
+                <span className="text-muted-foreground w-20 shrink-0">Status</span>
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium status-${selected.status}`}>{selected.status.replace('_',' ')}</span>
               </div>
               {selected.description && (
                 <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-slate-700">Details</span>
-                  <span className="line-clamp-2 text-slate-900">{selected.description}</span>
+                  <span className="w-20 shrink-0 text-slate-700">Incident Details</span>
+                  <span className="break-words text-slate-900">{selected.description}</span>
                 </div>
               )}
               {selected.latitude !== null && selected.longitude !== null && (
                 <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-slate-700">GPS</span>
-                  <span>{selected.latitude.toFixed(6)}, {selected.longitude.toFixed(6)}</span>
+                  <span className="w-20 shrink-0 text-slate-700">GPS Coordinates</span>
+                  <span>Latitude {selected.latitude.toFixed(6)} · Longitude {selected.longitude.toFixed(6)}</span>
                 </div>
               )}
               <div className="flex gap-2">

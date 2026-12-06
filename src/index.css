@@ -47,6 +47,36 @@
   }
 }
 
+.dashboard-theme label,
+.dashboard-theme th,
+.dashboard-theme button,
+.dashboard-theme [role='button'] {
+  letter-spacing: normal;
+}
+
+.dashboard-theme label,
+.dashboard-theme th {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.dashboard-theme button {
+  min-height: 2.25rem;
+  font-weight: 700;
+  white-space: normal;
+}
+
+.dashboard-theme .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.dashboard-theme th,
+.dashboard-theme td {
+  white-space: nowrap;
+  word-break: normal;
+}
+
 .dashboard-theme {
   --background: 210 25% 96%;
   --foreground: 222 32% 15%;

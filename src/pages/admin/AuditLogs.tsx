@@ -67,7 +67,7 @@ export default function AuditLogs() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Button variant="outline" size="sm" className="h-8" onClick={exportCSV}>
-            <Download className="mr-1.5 h-3.5 w-3.5" /><span className="hidden md:inline">Export CSV</span>
+            <Download className="mr-1.5 h-3.5 w-3.5" /><span>Export CSV</span>
           </Button>
           <Button variant="outline" size="sm" className="h-8 w-8 p-0" onClick={() => { setPage(0); load(0); }} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

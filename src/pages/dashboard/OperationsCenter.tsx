@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getIotDevices, getOperationsSummary, getStaffProfiles } from '@/lib/api';
+import { getAnalyticsSummary, getIotDevices, getOperationsSummary } from '@/lib/api';
 import { getFloodDepthFeet, getFloodStage } from '@/lib/floodLevel';
 import type { EmergencyReport, IotDevice } from '@/types/index';
 import DashboardMap from './DashboardMap';
@@ -30,19 +30,19 @@ export default function OperationsCenter() {
   const [recentReports, setRecentReports] = useState<EmergencyReport[]>([]);
   const [devices, setDevices] = useState<IotDevice[]>([]);
   const [counts, setCounts] = useState({ open: 0, in_progress: 0, resolved: 0, total: 0 });
-  const [responderCount, setResponderCount] = useState(0);
+  const [registeredUserCount, setRegisteredUserCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const [summary, devData, staff] = await Promise.all([
+    const [summary, devData, analytics] = await Promise.all([
       getOperationsSummary(),
       getIotDevices(),
-      getStaffProfiles(),
+      getAnalyticsSummary(),
     ]);
     setRecentReports(summary.reports as EmergencyReport[]);
     setDevices(devData);
     setCounts(summary.counts);
-    setResponderCount(staff.length);
+    setRegisteredUserCount(analytics.profiles.length);
     setLoading(false);
   };
 
@@ -52,7 +52,6 @@ export default function OperationsCenter() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const activeIncidents = counts.open + counts.in_progress;
   const floodSensors = devices.filter(d =>
     d.status === 'active' && (d.sensor_type === 'water_level' || d.sensor_type === 'rainfall' || d.sensor_type === 'distance'),
   );
@@ -63,11 +62,16 @@ export default function OperationsCenter() {
   });
   const hasCriticalFlood = alertDevices.some(device => getFloodStage(device) === 'critical');
   const hasWarningFlood = alertDevices.some(device => getFloodStage(device) === 'warning');
+  const floodStatus = hasCriticalFlood ? 'Critical' : hasWarningFlood ? 'High' : floodSensors.length > 0 ? 'Normal' : 'No Active Sensor';
   const statCards = [
-    { label: 'Active Incidents', value: activeIncidents, icon: AlertTriangle, tone: 'red' },
-    { label: 'Flood Sensors', value: floodSensors.length, icon: Waves, tone: 'blue' },
-    { label: 'Total Responders', value: responderCount, icon: Users, tone: 'green' },
-    { label: 'Total Reports', value: counts.total, icon: FileText, tone: 'amber' },
+    { label: 'Total Emergency Reports', value: counts.total, icon: FileText, tone: 'amber' },
+    { label: 'Pending Reports', value: counts.open, icon: AlertTriangle, tone: 'red' },
+    { label: 'Verified Incidents', value: 0, icon: ShieldAlert, tone: 'blue' },
+    { label: 'Ongoing Emergency Responses', value: counts.in_progress, icon: Radio, tone: 'orange' },
+    { label: 'Resolved Incidents', value: counts.resolved, icon: ShieldAlert, tone: 'green' },
+    { label: 'Current Flood Status', value: floodStatus, icon: Waves, tone: 'blue' },
+    { label: 'Registered Users', value: registeredUserCount, icon: Users, tone: 'green' },
+    { label: 'Pending Account Approvals', value: 0, icon: Users, tone: 'amber' },
   ];
 
   return (
@@ -80,13 +84,14 @@ export default function OperationsCenter() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map(({ label, value, icon: Icon, tone }) => {
           const tones: Record<string, string> = {
             red: 'bg-red-50 text-red-700 ring-red-100',
             blue: 'bg-sky-50 text-sky-700 ring-sky-100',
             green: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
             amber: 'bg-amber-50 text-amber-700 ring-amber-100',
+            orange: 'bg-orange-50 text-orange-700 ring-orange-100',
           };
           return (
             <div key={label} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
@@ -97,7 +102,7 @@ export default function OperationsCenter() {
                 {loading
                   ? <Skeleton className="mb-1 h-6 w-12" />
                   : <p className="text-xl font-bold leading-tight text-slate-900">{value}</p>}
-                <p className="truncate text-[11px] text-slate-500">{label}</p>
+                <p className="text-sm leading-5 text-slate-600">{label}</p>
               </div>
             </div>
           );
@@ -145,7 +150,7 @@ export default function OperationsCenter() {
                   <FileText className="mb-2 h-6 w-6 text-slate-300" />
                   <p className="text-xs text-slate-500">No emergency reports yet.</p>
                 </div>
-              ) : recentReports.map(report => {
+              )               : recentReports.map(report => {
                 const Icon = emergencyIcon[report.emergency_type] ?? ShieldAlert;
                 return (
                   <Link
@@ -163,7 +168,7 @@ export default function OperationsCenter() {
                           {report.status.replace('_', ' ')}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-slate-500">{report.address_text || 'Location not provided'}</p>
+                      <p className="mt-0.5 break-words text-xs text-slate-600">{report.address_text || 'Location not provided'}</p>
                       <p className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
                         <Clock className="h-3 w-3" />
                         {format(new Date(report.created_at), 'MMM d, yyyy h:mm a')}
@@ -215,8 +220,8 @@ export default function OperationsCenter() {
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${device.status === 'active' ? 'bg-sky-600' : 'bg-slate-400'}`} />
                       <div className="min-w-0">
-                        <p className="truncate text-[11px] font-semibold text-slate-700">{device.device_code}</p>
-                        <p className="truncate text-[9px] text-slate-400">{device.name}</p>
+                        <p className="break-words text-xs font-semibold text-slate-700">{device.device_code}</p>
+                        <p className="break-words text-xs text-slate-600">{device.name}</p>
                       </div>
                     </div>
                     <span className={`text-[10px] font-medium ${levelTone}`}>

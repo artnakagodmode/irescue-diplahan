@@ -33,6 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'GIS Map', href: '/dashboard/map', icon: Map, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Incident Reports', href: '/dashboard/reports', icon: AlertTriangle, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
+  { label: 'Emergency Reports', href: '/dashboard/reports', icon: FileText, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Flood Monitoring', href: '/dashboard/iot', icon: Activity, roles: ['ldrrmo_staff', 'supervisor', 'admin'] },
   { label: 'Evacuation Centers', href: '/dashboard/evacuation', icon: Shield, roles: ['supervisor', 'admin'] },
   { label: 'Broadcast Alert', href: '/dashboard/broadcast', icon: Radio, roles: ['supervisor', 'admin'] },
@@ -46,7 +47,9 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'User Management', href: '/admin/users', icon: Users, roles: ['admin'] },
   { label: 'IoT Devices', href: '/admin/iot-devices', icon: Cpu, roles: ['admin'] },
   { label: 'Audit Logs', href: '/admin/audit', icon: BookOpen, roles: ['admin'] },
+  { label: 'Activity Logs', href: '/admin/audit', icon: BookOpen, roles: ['admin'] },
   { label: 'System Config', href: '/admin/config', icon: Settings, roles: ['admin'] },
+  { label: 'Settings', href: '/admin/config', icon: Settings, roles: ['admin'] },
 ];
 
 function SidebarContent({ onNavigate, compact = false }: {
@@ -101,12 +104,12 @@ function SidebarContent({ onNavigate, compact = false }: {
                 const isActive = location.pathname === item.href ||
                   (item.href !== '/dashboard' && item.href !== '/resident' && item.href !== '/admin' && location.pathname.startsWith(item.href));
                 return (
-                  <li key={item.href}>
+                  <li key={`${item.href}-${item.label}`}>
                     <Link
                       to={item.href}
                       onClick={onNavigate}
                       className={cn(
-                        'flex items-center gap-3 border-l-2 border-transparent py-2.5 text-xs transition-colors',
+                        'flex items-center gap-3 border-l-2 border-transparent py-2.5 text-[13px] leading-5 transition-colors',
                         'px-3',
                         isActive
                           ? 'border-l-white bg-white/15 font-semibold text-white'
@@ -114,7 +117,7 @@ function SidebarContent({ onNavigate, compact = false }: {
                       )}
                     >
                       <item.icon className="h-4 w-4 shrink-0" />
-                      <span className="flex-1 min-w-0 truncate">{item.label}</span>
+                      <span className="min-w-0 flex-1 whitespace-normal break-words">{item.label}</span>
                       {item.badge && <Badge className="shrink-0 text-[10px] h-4 px-1">{item.badge}</Badge>}
                       {isActive && <ChevronRight className="h-3 w-3 shrink-0 text-primary/60" />}
                     </Link>
@@ -131,10 +134,19 @@ function SidebarContent({ onNavigate, compact = false }: {
         <div className="border-t border-sidebar-border px-3 py-4 text-[10px] leading-relaxed text-sidebar-foreground/75">
           <p className="font-semibold text-white">Diplahan, Zamboanga Sibugay</p>
           <p className="mt-1">Sa Ligtas na Komunidad,<br />Bawat Isa ay Mahalaga.</p>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-3 h-9 w-full justify-start gap-2 text-sm text-white hover:bg-white/10 hover:text-white"
+            onClick={handleSignOut}
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Logout</span>
+          </Button>
         </div>
       ) : (
         <div className="border-t border-sidebar-border p-3">
-        <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-sidebar-accent">
+        <div className="flex items-center gap-2 px-2 py-2 rounded hover:bg-sidebar-accent">
           <div className="h-8 w-8 rounded-full bg-primary/20 border border-primary/30 flex items-center justify-center shrink-0">
             <span className="text-xs font-bold text-primary">
               {profile?.full_name?.charAt(0)?.toUpperCase() ?? 'U'}
@@ -148,11 +160,12 @@ function SidebarContent({ onNavigate, compact = false }: {
           </div>
           <Button
             variant="ghost"
-            size="icon"
-            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 px-2 text-xs text-sidebar-foreground hover:text-destructive"
             onClick={handleSignOut}
           >
             <LogOut className="h-4 w-4" />
+            <span>Logout</span>
           </Button>
         </div>
       </div>
@@ -239,12 +252,12 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
           <aside
             id="mobile-navigation"
             aria-label="Mobile navigation"
-            className="flex w-44 shrink-0 flex-col border-r border-sidebar-border md:hidden"
+            className="flex w-[224px] shrink-0 flex-col border-r border-sidebar-border md:hidden"
           >
             <SidebarContent compact onNavigate={() => setMobileOpen(false)} />
           </aside>
         )}
-        <aside className="hidden w-48 shrink-0 flex-col md:flex">
+        <aside className="hidden w-[224px] shrink-0 flex-col md:flex">
           <SidebarContent compact />
         </aside>
         <main className="flex-1 min-w-0 overflow-y-auto">

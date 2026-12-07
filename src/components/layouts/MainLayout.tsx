@@ -45,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Admin Panel', href: '/admin', icon: BarChart2, roles: ['admin'] },
   { label: 'Account Approval', href: '/admin/users', icon: Users, roles: ['admin'] },
   { label: 'User Management', href: '/admin/users', icon: Users, roles: ['admin'] },
+  { label: 'Analytics', href: '/admin/analytics', icon: BarChart2, roles: ['admin'] },
   { label: 'IoT Devices', href: '/admin/iot-devices', icon: Cpu, roles: ['admin'] },
   { label: 'Audit Logs', href: '/admin/audit', icon: BookOpen, roles: ['admin'] },
   { label: 'Activity Logs', href: '/admin/audit', icon: BookOpen, roles: ['admin'] },
@@ -179,6 +180,8 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
   const { profile, signOut } = useAuth();
   const { soundEnabled, enableSound } = useIncidentAlerts();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isOperationsDashboard = (location.pathname === '/dashboard' || location.pathname === '/admin') && profile?.role !== 'resident';
 
   const handleSignOut = async () => {
     await signOut();
@@ -189,7 +192,11 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
     <div className="dashboard-theme flex min-h-screen w-full flex-col bg-background">
       <GlobalBroadcastAlert />
       <PushNotificationOptIn />
-      <header className="z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/15 bg-[#0f172a] px-3 text-white shadow-sm sm:px-5">
+      <header className={`z-20 flex shrink-0 items-center justify-between border-b px-3 shadow-sm sm:px-5 ${
+        isOperationsDashboard ? 'h-16' : 'h-14'
+      } ${
+        isOperationsDashboard ? 'border-slate-200 bg-white text-slate-900' : 'border-white/15 bg-[#0f172a] text-white'
+      }`}>
         <div className="flex min-w-0 items-center gap-3">
           <div className="md:hidden">
             <Button
@@ -198,21 +205,32 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileOpen}
               aria-controls={mobileOpen ? 'mobile-navigation' : undefined}
-              className="h-8 w-8 text-white hover:bg-white/10 hover:text-white"
+              className={`h-8 w-8 ${
+                isOperationsDashboard
+                  ? 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                  : 'text-white hover:bg-white/10 hover:text-white'
+              }`}
               onClick={() => setMobileOpen(open => !open)}
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </Button>
           </div>
-          <Link to="/dashboard" className="flex min-w-0 items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/10">
-              <AlertTriangle className="h-4 w-4" />
-            </div>
+          {isOperationsDashboard ? (
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">Diplahan Emergency Response System</p>
-              <p className="truncate text-[10px] text-white/65">GIS-Based Response &amp; Flood Monitoring</p>
+              <p className="truncate text-sm font-bold">LDRRMO Emergency Dashboard</p>
+              <p className="truncate text-[10px] text-slate-500">Municipality of Diplahan, Zamboanga Sibugay</p>
             </div>
-          </Link>
+          ) : (
+            <Link to="/dashboard" className="flex min-w-0 items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/10">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">Diplahan Emergency Response System</p>
+                <p className="truncate text-[10px] text-white/65">GIS-Based Response &amp; Flood Monitoring</p>
+              </div>
+            </Link>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {profile?.role !== 'resident' && (
@@ -222,25 +240,54 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
               aria-label={soundEnabled ? 'Incident sound alerts enabled' : 'Enable incident sound alerts'}
               aria-pressed={soundEnabled}
               title={soundEnabled ? 'Incident sound alerts enabled' : 'Enable incident sound alerts (plays a test sound)'}
-              className="h-8 w-8 text-white/85 hover:bg-white/10 hover:text-white disabled:opacity-100"
+              className={`h-8 w-8 ${
+                isOperationsDashboard
+                  ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-100'
+                  : 'text-white/85 hover:bg-white/10 hover:text-white disabled:opacity-100'
+              }`}
               disabled={soundEnabled}
               onClick={() => void enableSound()}
             >
               <Volume2 className={`h-4 w-4 ${soundEnabled ? 'text-emerald-300' : ''}`} />
             </Button>
           )}
-          <Link to="/dashboard/reports" aria-label="View incoming reports" className="relative rounded-md p-2 text-white/85 transition hover:bg-white/10 hover:text-white">
+          <Link
+            to={isOperationsDashboard ? '/dashboard/notifications' : '/dashboard/reports'}
+            aria-label={isOperationsDashboard ? 'View notifications' : 'View incoming reports'}
+            className={`relative rounded-md p-2 transition ${
+              isOperationsDashboard
+                ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                : 'text-white/85 hover:bg-white/10 hover:text-white'
+            }`}
+          >
             <Bell className="h-4 w-4" />
           </Link>
-          <div className="flex items-center gap-2 border-l border-white/20 pl-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-bold">
+          <div className={`flex items-center gap-2 border-l pl-3 ${
+            isOperationsDashboard ? 'border-slate-200' : 'border-white/20'
+          }`}>
+            <div className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${
+              isOperationsDashboard ? 'bg-slate-100 text-slate-700' : 'bg-white/15 text-white'
+            }`}>
               {profile?.full_name?.charAt(0)?.toUpperCase() ?? 'U'}
             </div>
             <div className="hidden max-w-40 sm:block">
               <p className="truncate text-xs font-medium">{profile?.full_name ?? 'User'}</p>
-              <p className="truncate text-[10px] capitalize text-white/65">{profile?.role?.replace('_', ' ')}</p>
+              <p className={`truncate text-[10px] capitalize ${
+                isOperationsDashboard ? 'text-slate-500' : 'text-white/65'
+              }`}>{profile?.role?.replace('_', ' ')}</p>
             </div>
-            <Button variant="ghost" size="icon" aria-label="Sign out" title="Sign out" className="h-8 w-8 text-white/80 hover:bg-white/10 hover:text-white" onClick={() => void handleSignOut()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Sign out"
+              title="Sign out"
+              className={`h-8 w-8 ${
+                isOperationsDashboard
+                  ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`}
+              onClick={() => void handleSignOut()}
+            >
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
@@ -257,7 +304,7 @@ export function MainLayout({ children }: { children: React.ReactNode }) {
             <SidebarContent compact onNavigate={() => setMobileOpen(false)} />
           </aside>
         )}
-        <aside className="hidden w-[224px] shrink-0 flex-col md:flex">
+        <aside className={`hidden shrink-0 flex-col md:flex ${isOperationsDashboard ? 'w-48' : 'w-[224px]'}`}>
           <SidebarContent compact />
         </aside>
         <main className="flex-1 min-w-0 overflow-y-auto">

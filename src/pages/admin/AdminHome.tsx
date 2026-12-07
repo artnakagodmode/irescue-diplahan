@@ -4,7 +4,7 @@ import { BarChart2, Users, Cpu, BookOpen, Settings, ChevronRight, Shield } from 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 const sections = [
-  { label: 'Analytics Dashboard', href: '/admin', icon: BarChart2, desc: 'System-wide statistics, incident trends, and user analytics.' },
+  { label: 'Analytics Dashboard', href: '/admin/analytics', icon: BarChart2, desc: 'System-wide statistics, incident trends, and user analytics.' },
   { label: 'User Management', href: '/admin/users', icon: Users, desc: 'Create, edit, and manage all user accounts and roles.' },
   { label: 'IoT Device Management', href: '/admin/iot-devices', icon: Cpu, desc: 'Register and configure IoT flood monitoring sensor devices.' },
   { label: 'Audit Logs', href: '/admin/audit', icon: BookOpen, desc: 'View and export a full chronological log of system actions.' },

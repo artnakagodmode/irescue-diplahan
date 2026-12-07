@@ -88,7 +88,8 @@ export const routes: RouteConfig[] = [
   { name: 'Emergency Contacts', path: '/dashboard/contacts', element: <Protected roles={STAFF_ROLES}><EmergencyContactsPage /></Protected> },
 
   // ── Admin Panel ───────────────────────────────────────────────
-  { name: 'Admin Analytics', path: '/admin', element: <Protected roles={ADMIN_ROLES}><AnalyticsDashboard /></Protected> },
+  { name: 'Admin Operations Dashboard', path: '/admin', element: <Protected roles={ADMIN_ROLES}><OperationsCenter /></Protected> },
+  { name: 'Admin Analytics', path: '/admin/analytics', element: <Protected roles={ADMIN_ROLES}><AnalyticsDashboard /></Protected> },
   { name: 'Admin Home', path: '/admin/home', element: <Protected roles={ADMIN_ROLES}><AdminHome /></Protected> },
   { name: 'User Management', path: '/admin/users', element: <Protected roles={ADMIN_ROLES}><UserManagement /></Protected> },
   { name: 'IoT Devices', path: '/admin/iot-devices', element: <Protected roles={ADMIN_ROLES}><IoTDeviceManagement /></Protected> },

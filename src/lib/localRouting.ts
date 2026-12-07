@@ -43,6 +43,17 @@ interface PreviousNode {
   edge: RoadEdge;
 }
 
+interface FoundRoadPath {
+  nodeIds: string[];
+  edges: RoadEdge[];
+  startSnapDistance: number;
+  destinationSnapDistance: number;
+}
+
+interface RoutePathCandidate extends FoundRoadPath {
+  distanceMeters: number;
+}
+
 export interface RoadRoute {
   points: Coordinate[];
   nodeIds: string[];
@@ -50,6 +61,11 @@ export interface RoadRoute {
   destinationNodeId: string;
   distanceMeters: number;
   instructions: string[];
+}
+
+export interface RouteAvoidanceArea {
+  center: Coordinate;
+  radiusMeters: number;
 }
 
 export type RoadRouteUnavailableReason =
@@ -60,6 +76,10 @@ export type RoadRouteUnavailableReason =
 export type RoadRouteResult =
   | { route: RoadRoute; unavailableReason: null }
   | { route: null; unavailableReason: RoadRouteUnavailableReason };
+
+export type RoadRouteAlternativesResult =
+  | { routes: RoadRoute[]; unavailableReason: null }
+  | { routes: []; unavailableReason: RoadRouteUnavailableReason };
 
 const EARTH_RADIUS_METERS = 6_371_008.8;
 const MAX_SNAP_DISTANCE_METERS = 1_500;
@@ -93,6 +113,49 @@ function distanceBetween(first: Coordinate, second: Coordinate): number {
   const haversine = Math.sin(latitudeDelta / 2) ** 2
     + Math.cos(firstLatitude) * Math.cos(secondLatitude) * Math.sin(longitudeDelta / 2) ** 2;
   return 2 * EARTH_RADIUS_METERS * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function distanceToSegment(point: Coordinate, start: Coordinate, end: Coordinate): number {
+  const meanLatitude = (point[0] + start[0] + end[0]) / 3 * Math.PI / 180;
+  const toMeters = (coordinate: Coordinate): [number, number] => [
+    EARTH_RADIUS_METERS * coordinate[1] * Math.PI / 180 * Math.cos(meanLatitude),
+    EARTH_RADIUS_METERS * coordinate[0] * Math.PI / 180,
+  ];
+  const [pointX, pointY] = toMeters(point);
+  const [startX, startY] = toMeters(start);
+  const [endX, endY] = toMeters(end);
+  const segmentX = endX - startX;
+  const segmentY = endY - startY;
+  const segmentLengthSquared = segmentX ** 2 + segmentY ** 2;
+  if (segmentLengthSquared === 0) return distanceBetween(point, start);
+  const projection = Math.max(0, Math.min(1, (
+    (pointX - startX) * segmentX + (pointY - startY) * segmentY
+  ) / segmentLengthSquared));
+  return Math.hypot(pointX - (startX + projection * segmentX), pointY - (startY + projection * segmentY));
+}
+
+function isEdgeAvoided(
+  from: RoadNode,
+  to: RoadNode,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): boolean {
+  return isSegmentAvoided(
+    [from.latitude, from.longitude],
+    [to.latitude, to.longitude],
+    avoidanceAreas,
+  );
+}
+
+function isSegmentAvoided(
+  start: Coordinate,
+  end: Coordinate,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): boolean {
+  return avoidanceAreas.some(area => distanceToSegment(area.center, start, end) <= area.radiusMeters);
+}
+
+function edgeKey(from: string, to: string): string {
+  return `${from}>${to}`;
 }
 
 function isRestricted(way: RoadWay): boolean {
@@ -280,41 +343,26 @@ function buildInstructions(points: Coordinate[], edges: RoadEdge[]): string[] {
   });
 }
 
-export function calculateRoadRoute(
-  start: Coordinate,
+function findPathFromCandidates(
+  startCandidates: Array<{ node: RoadNode; distanceMeters: number }>,
+  destinationCandidates: Map<string, number>,
   destination: Coordinate,
-): RoadRouteResult {
+  avoidanceAreas: readonly RouteAvoidanceArea[] = [],
+  blockedNodes: ReadonlySet<string> = new Set(),
+  blockedEdges: ReadonlySet<string> = new Set(),
+): FoundRoadPath | null {
   const graph = getRoadGraph();
-  const startCandidates: Array<{ node: RoadNode; distanceMeters: number }> = [];
-  const destinationCandidates = new Map<string, number>();
-
-  for (const node of graph.nodes.values()) {
-    const point: Coordinate = [node.latitude, node.longitude];
-    const distanceToStart = distanceBetween(start, point);
-    const distanceToDestination = distanceBetween(destination, point);
-    if (distanceToStart <= MAX_SNAP_DISTANCE_METERS) {
-      startCandidates.push({ node, distanceMeters: distanceToStart });
-    }
-    if (distanceToDestination <= MAX_SNAP_DISTANCE_METERS) {
-      destinationCandidates.set(node.id, distanceToDestination);
-    }
-  }
-
-  if (startCandidates.length === 0) {
-    return { route: null, unavailableReason: 'start-outside-coverage' };
-  }
-  if (destinationCandidates.size === 0) {
-    return { route: null, unavailableReason: 'destination-outside-coverage' };
-  }
-
   const costs = new Map<string, number>();
   const previous = new Map<string, PreviousNode>();
   const startNodeByNode = new Map<string, string>();
+  const startSnapByNode = new Map<string, number>();
   const queue = new MinHeap();
   for (const candidate of startCandidates) {
+    if (blockedNodes.has(candidate.node.id)) continue;
     if (candidate.distanceMeters >= (costs.get(candidate.node.id) ?? Number.POSITIVE_INFINITY)) continue;
     costs.set(candidate.node.id, candidate.distanceMeters);
     startNodeByNode.set(candidate.node.id, candidate.node.id);
+    startSnapByNode.set(candidate.node.id, candidate.distanceMeters);
     queue.push({
       nodeId: candidate.node.id,
       cost: candidate.distanceMeters,
@@ -338,15 +386,20 @@ export function calculateRoadRoute(
     const currentNode = graph.nodes.get(current.nodeId);
     if (!currentNode) continue;
     for (const edge of currentNode.edges) {
+      if (blockedEdges.has(edgeKey(current.nodeId, edge.to)) || blockedNodes.has(edge.to)) continue;
+      const nextNode = graph.nodes.get(edge.to);
+      if (!nextNode || isEdgeAvoided(currentNode, nextNode, avoidanceAreas)) continue;
       const nextCost = current.cost + edge.distanceMeters;
       if (nextCost >= (costs.get(edge.to) ?? Number.POSITIVE_INFINITY)) continue;
 
-      const nextNode = graph.nodes.get(edge.to);
-      if (!nextNode) continue;
       costs.set(edge.to, nextCost);
       previous.set(edge.to, { nodeId: current.nodeId, edge });
       const startNodeId = startNodeByNode.get(current.nodeId);
-      if (startNodeId) startNodeByNode.set(edge.to, startNodeId);
+      const startSnapDistance = startSnapByNode.get(current.nodeId);
+      if (startNodeId && startSnapDistance !== undefined) {
+        startNodeByNode.set(edge.to, startNodeId);
+        startSnapByNode.set(edge.to, startSnapDistance);
+      }
       queue.push({
         nodeId: edge.to,
         cost: nextCost,
@@ -358,20 +411,18 @@ export function calculateRoadRoute(
     }
   }
 
-  if (!destinationNodeId) return { route: null, unavailableReason: 'disconnected' };
+  if (!destinationNodeId) return null;
   const startNodeId = startNodeByNode.get(destinationNodeId);
+  const startSnapDistance = startSnapByNode.get(destinationNodeId);
   const destinationSnapDistance = destinationCandidates.get(destinationNodeId);
-  const totalDistance = costs.get(destinationNodeId);
-  if (!startNodeId || destinationSnapDistance === undefined || totalDistance === undefined) {
-    return { route: null, unavailableReason: 'disconnected' };
-  }
+  if (!startNodeId || startSnapDistance === undefined || destinationSnapDistance === undefined) return null;
 
   const nodeIds = [destinationNodeId];
   const edges: RoadEdge[] = [];
   let currentNodeId = destinationNodeId;
   while (currentNodeId !== startNodeId) {
     const step = previous.get(currentNodeId);
-    if (!step) return { route: null, unavailableReason: 'disconnected' };
+    if (!step) return null;
     edges.push(step.edge);
     currentNodeId = step.nodeId;
     nodeIds.push(currentNodeId);
@@ -379,20 +430,191 @@ export function calculateRoadRoute(
   nodeIds.reverse();
   edges.reverse();
 
-  const points = nodeIds.map(id => {
+  return { nodeIds, edges, startSnapDistance, destinationSnapDistance };
+}
+
+function getSnapCandidates(start: Coordinate, destination: Coordinate) {
+  const graph = getRoadGraph();
+  const startCandidates: Array<{ node: RoadNode; distanceMeters: number }> = [];
+  const destinationCandidates = new Map<string, number>();
+
+  for (const node of graph.nodes.values()) {
+    const point: Coordinate = [node.latitude, node.longitude];
+    const distanceToStart = distanceBetween(start, point);
+    const distanceToDestination = distanceBetween(destination, point);
+    if (distanceToStart <= MAX_SNAP_DISTANCE_METERS) {
+      startCandidates.push({ node, distanceMeters: distanceToStart });
+    }
+    if (distanceToDestination <= MAX_SNAP_DISTANCE_METERS) {
+      destinationCandidates.set(node.id, distanceToDestination);
+    }
+  }
+  return { startCandidates, destinationCandidates };
+}
+
+function createRoadRoute(path: FoundRoadPath): RoadRoute {
+  const graph = getRoadGraph();
+  const points = path.nodeIds.map(id => {
     const node = graph.nodes.get(id)!;
     return [node.latitude, node.longitude] as Coordinate;
   });
+  const distanceMeters = path.edges.reduce((total, edge) => total + edge.distanceMeters, 0)
+    + path.startSnapDistance
+    + path.destinationSnapDistance;
 
   return {
-    route: {
-      points,
-      nodeIds,
-      startNodeId,
-      destinationNodeId,
-      distanceMeters: totalDistance + destinationSnapDistance,
-      instructions: buildInstructions(points, edges),
-    },
-    unavailableReason: null,
+    points,
+    nodeIds: path.nodeIds,
+    startNodeId: path.nodeIds[0],
+    destinationNodeId: path.nodeIds[path.nodeIds.length - 1],
+    distanceMeters,
+    instructions: buildInstructions(points, path.edges),
   };
+}
+
+function findRoadPath(
+  start: Coordinate,
+  destination: Coordinate,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): { path: FoundRoadPath; unavailableReason: null } | { path: null; unavailableReason: RoadRouteUnavailableReason } {
+  const { startCandidates, destinationCandidates } = getSnapCandidates(start, destination);
+  if (startCandidates.length === 0) return { path: null, unavailableReason: 'start-outside-coverage' };
+  if (destinationCandidates.size === 0) {
+    return { path: null, unavailableReason: 'destination-outside-coverage' };
+  }
+
+  const graph = getRoadGraph();
+  const eligibleStartCandidates = startCandidates.filter(candidate => {
+    const nodePoint: Coordinate = [candidate.node.latitude, candidate.node.longitude];
+    return !isSegmentAvoided(start, nodePoint, avoidanceAreas);
+  });
+  const eligibleDestinationCandidates = new Map(
+    [...destinationCandidates].filter(([nodeId]) => {
+      const node = graph.nodes.get(nodeId);
+      return node && !isSegmentAvoided(destination, [node.latitude, node.longitude], avoidanceAreas);
+    }),
+  );
+  const path = findPathFromCandidates(
+    eligibleStartCandidates,
+    eligibleDestinationCandidates,
+    destination,
+    avoidanceAreas,
+  );
+  return path
+    ? { path, unavailableReason: null }
+    : { path: null, unavailableReason: 'disconnected' };
+}
+
+function hasPrefix(nodeIds: string[], prefix: string[]): boolean {
+  return prefix.length <= nodeIds.length && prefix.every((nodeId, index) => nodeIds[index] === nodeId);
+}
+
+function getAlternativePaths(
+  basePath: FoundRoadPath,
+  maxRoutes: number,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): FoundRoadPath[] {
+  const graph = getRoadGraph();
+  const accepted: RoutePathCandidate[] = [{
+    ...basePath,
+    distanceMeters: basePath.edges.reduce((total, edge) => total + edge.distanceMeters, 0)
+      + basePath.startSnapDistance
+      + basePath.destinationSnapDistance,
+  }];
+  const candidates: RoutePathCandidate[] = [];
+  const seen = new Set([basePath.nodeIds.join('|')]);
+
+  while (accepted.length < maxRoutes) {
+    const previousPath = accepted[accepted.length - 1];
+    for (let spurIndex = 0; spurIndex < previousPath.nodeIds.length - 1; spurIndex += 1) {
+      const rootNodes = previousPath.nodeIds.slice(0, spurIndex + 1);
+      const rootEdges = previousPath.edges.slice(0, spurIndex);
+      const blockedNodes = new Set(rootNodes.slice(0, -1));
+      const blockedEdges = new Set<string>();
+
+      accepted.forEach(path => {
+        if (hasPrefix(path.nodeIds, rootNodes) && path.nodeIds.length > spurIndex + 1) {
+          blockedEdges.add(edgeKey(path.nodeIds[spurIndex], path.nodeIds[spurIndex + 1]));
+        }
+      });
+
+      const spurNodeId = rootNodes[rootNodes.length - 1];
+      const spurNode = graph.nodes.get(spurNodeId);
+      const destinationNodeId = previousPath.nodeIds[previousPath.nodeIds.length - 1];
+      const destinationNode = graph.nodes.get(destinationNodeId);
+      if (!spurNode || !destinationNode) continue;
+
+      const spurPath = findPathFromCandidates(
+        [{ node: spurNode, distanceMeters: 0 }],
+        new Map([[destinationNodeId, 0]]),
+        [destinationNode.latitude, destinationNode.longitude],
+        avoidanceAreas,
+        blockedNodes,
+        blockedEdges,
+      );
+      if (!spurPath) continue;
+
+      const nodeIds = rootNodes.slice(0, -1).concat(spurPath.nodeIds);
+      const edges = rootEdges.concat(spurPath.edges);
+      const key = nodeIds.join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({
+        nodeIds,
+        edges,
+        startSnapDistance: basePath.startSnapDistance,
+        destinationSnapDistance: basePath.destinationSnapDistance,
+        distanceMeters: edges.reduce((total, edge) => total + edge.distanceMeters, 0)
+          + basePath.startSnapDistance
+          + basePath.destinationSnapDistance,
+      });
+    }
+
+    candidates.sort((first, second) => first.distanceMeters - second.distanceMeters);
+    const nextPath = candidates.shift();
+    if (!nextPath) break;
+    accepted.push(nextPath);
+  }
+
+  return accepted;
+}
+
+export function roadRouteIntersectsAvoidanceAreas(
+  route: RoadRoute,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+  start?: Coordinate,
+  destination?: Coordinate,
+): boolean {
+  if (avoidanceAreas.length === 0) return false;
+  if (start && route.points[0] && isSegmentAvoided(start, route.points[0], avoidanceAreas)) return true;
+  if (destination && route.points.length > 0
+    && isSegmentAvoided(route.points[route.points.length - 1], destination, avoidanceAreas)) return true;
+  return route.points.some((point, index) => (
+    index < route.points.length - 1
+      && avoidanceAreas.some(area => distanceToSegment(area.center, point, route.points[index + 1]) <= area.radiusMeters)
+  ));
+}
+
+export function calculateRoadRoute(
+  start: Coordinate,
+  destination: Coordinate,
+): RoadRouteResult {
+  const result = findRoadPath(start, destination, []);
+  return result.path
+    ? { route: createRoadRoute(result.path), unavailableReason: null }
+    : { route: null, unavailableReason: result.unavailableReason };
+}
+
+export function calculateRoadRouteAlternatives(
+  start: Coordinate,
+  destination: Coordinate,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+  maxRoutes = 3,
+): RoadRouteAlternativesResult {
+  const result = findRoadPath(start, destination, avoidanceAreas);
+  if (!result.path) return { routes: [], unavailableReason: result.unavailableReason };
+
+  const routeLimit = Math.max(1, Math.min(3, Math.floor(maxRoutes)));
+  const routes = getAlternativePaths(result.path, routeLimit, avoidanceAreas).map(createRoadRoute);
+  return { routes, unavailableReason: null };
 }

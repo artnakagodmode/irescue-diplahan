@@ -100,6 +100,22 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const [pulsingReportIds, setPulsingReportIds] = useState<Set<string>>(new Set());
   const canAssignResponders = profile?.role === 'supervisor' || profile?.role === 'admin';
 
+  const filteredReports = useMemo(() => reports.filter(report => {
+    const query = searchText.trim().toLowerCase();
+    if (query && !`${report.emergency_type} ${report.address_text ?? ''} ${report.description ?? ''}`.toLowerCase().includes(query)) return false;
+    if (incidentFilter !== 'all' && report.emergency_type !== incidentFilter) return false;
+    if (statusFilter !== 'all' && report.status !== statusFilter) return false;
+    if (barangayFilter !== 'all') {
+      const address = (report.address_text ?? '').toLowerCase();
+      if (!address.includes(barangayFilter.toLowerCase())) return false;
+    }
+    if (dateFilter !== 'all') {
+      const days = Number(dateFilter);
+      if (Number.isFinite(days) && Date.now() - new Date(report.created_at).getTime() > days * 24 * 60 * 60 * 1000) return false;
+    }
+    return true;
+  }), [reports, searchText, incidentFilter, statusFilter, barangayFilter, dateFilter]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     const [rRes, cData, deviceData, routes] = await Promise.all([
@@ -408,22 +424,6 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     else toast.success('Safe route published and residents notified.');
     setSavingRoute(false);
   };
-
-  const filteredReports = useMemo(() => reports.filter(report => {
-    const query = searchText.trim().toLowerCase();
-    if (query && !`${report.emergency_type} ${report.address_text ?? ''} ${report.description ?? ''}`.toLowerCase().includes(query)) return false;
-    if (incidentFilter !== 'all' && report.emergency_type !== incidentFilter) return false;
-    if (statusFilter !== 'all' && report.status !== statusFilter) return false;
-    if (barangayFilter !== 'all') {
-      const address = (report.address_text ?? '').toLowerCase();
-      if (!address.includes(barangayFilter.toLowerCase())) return false;
-    }
-    if (dateFilter !== 'all') {
-      const days = Number(dateFilter);
-      if (Number.isFinite(days) && Date.now() - new Date(report.created_at).getTime() > days * 24 * 60 * 60 * 1000) return false;
-    }
-    return true;
-  }), [reports, searchText, incidentFilter, statusFilter, barangayFilter, dateFilter]);
 
   const openCount = filteredReports.filter(r => r.status === 'open').length;
   const inProgressCount = filteredReports.filter(r => r.status === 'in_progress').length;

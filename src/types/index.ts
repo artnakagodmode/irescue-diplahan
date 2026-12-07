@@ -138,6 +138,8 @@ export interface Notification {
   id: string;
   title: string;
   body: string;
+  latitude: number | null;
+  longitude: number | null;
   channel: NotificationChannel;
   status: NotificationStatus;
   target_role: UserRole | null;

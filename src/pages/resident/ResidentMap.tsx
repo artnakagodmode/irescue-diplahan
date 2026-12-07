@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getActiveReports, getEvacuationCenters, getSafeRoutes } from '@/lib/api';
+import { getMapFocusLocation } from '@/lib/mapFocus';
 import { findApproximateBarangayLocation } from '@/lib/geocoding';
 import { calculateRoadRoute, formatRouteDistance } from '@/lib/localRouting';
 import type { RoadRoute, RoadRouteUnavailableReason } from '@/lib/localRouting';
@@ -62,12 +64,15 @@ const myLocIcon = L.divIcon({
 });
 
 export default function ResidentMap() {
+  const location = useLocation();
+  const mapFocusLocation = useMemo(() => getMapFocusLocation(location.state), [location.state]);
   const mapRef = useRef<L.Map | null>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
   const locationLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const destinationLayerRef = useRef<L.LayerGroup | null>(null);
+  const notificationFocusLayerRef = useRef<L.LayerGroup | null>(null);
   const boundaryRef = useRef<L.GeoJSON | null>(null);
   const locationWatchRef = useRef<number | null>(null);
   const hasArrivedRef = useRef(false);
@@ -136,6 +141,7 @@ export default function ResidentMap() {
     locationLayerRef.current = L.layerGroup().addTo(mapRef.current);
     routeLayerRef.current = L.layerGroup().addTo(mapRef.current);
     destinationLayerRef.current = L.layerGroup().addTo(mapRef.current);
+    notificationFocusLayerRef.current = L.layerGroup().addTo(mapRef.current);
 
     // Draw the published municipal outline without implying estimated barangay lines are surveyed.
     boundaryRef.current = L.geoJSON(diplomahanBoundaries as never, {
@@ -164,8 +170,28 @@ export default function ResidentMap() {
       if (locationWatchRef.current !== null) navigator.geolocation?.clearWatch(locationWatchRef.current);
       mapRef.current?.remove();
       mapRef.current = null;
+      notificationFocusLayerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const focusLayer = notificationFocusLayerRef.current;
+    if (!map || !focusLayer || !mapFocusLocation) return;
+
+    focusLayer.clearLayers();
+    L.circleMarker([mapFocusLocation.latitude, mapFocusLocation.longitude], {
+      radius: 15,
+      color: '#0f172a',
+      weight: 3,
+      fillColor: '#facc15',
+      fillOpacity: 0.95,
+    })
+      .bindPopup('Notification location')
+      .addTo(focusLayer)
+      .openPopup();
+    map.setView([mapFocusLocation.latitude, mapFocusLocation.longitude], 17, { animate: true });
+  }, [mapFocusLocation]);
 
   useEffect(() => {
     const map = mapRef.current;

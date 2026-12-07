@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { getNotifications, updateProfile } from '@/lib/api';
 import type { Notification } from '@/types/index';
@@ -7,13 +8,15 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Bell, AlertTriangle, Radio, Smartphone } from 'lucide-react';
+import { Bell, AlertTriangle, MapPin, Radio, Smartphone } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { normalizePhilippineMobile } from '@/lib/phone';
+import { getMapFocusLocation } from '@/lib/mapFocus';
 
 export default function ResidentNotifications() {
   const { user, profile, refreshProfile } = useAuth();
+  const navigate = useNavigate();
   const [notifs, setNotifs] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [smsEnabled, setSmsEnabled] = useState(profile?.sms_alerts_enabled ?? false);
@@ -192,29 +195,50 @@ export default function ResidentNotifications() {
         </div>
       ) : (
         <div className="space-y-2">
-          {notifs.map(n => (
-            <Card key={n.id} className="bg-card border-border">
-              <CardContent className="p-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-primary/10 border border-primary/20 mt-0.5">
-                    {n.title.includes('Alert') || n.title.includes('⚠️')
-                      ? <AlertTriangle className="h-4 w-4 text-[hsl(var(--severity-critical))]" />
-                      : <Radio className="h-4 w-4 text-primary" />
-                    }
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2 mb-1">
-                      <p className="text-sm font-semibold text-balance flex-1">{n.title}</p>
-                      <p className="text-[11px] text-muted-foreground/60 shrink-0 whitespace-nowrap">
-                        {format(new Date(n.created_at), 'MMM d, h:mm a')}
-                      </p>
+          {notifs.map(n => {
+            const focusLocation = getMapFocusLocation({
+              focusLocation: { latitude: n.latitude, longitude: n.longitude },
+            });
+            return (
+              <Card key={n.id} className="bg-card border-border">
+                <CardContent className="p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-primary/10 border border-primary/20 mt-0.5">
+                      {n.title.includes('Alert') || n.title.includes('⚠️')
+                        ? <AlertTriangle className="h-4 w-4 text-[hsl(var(--severity-critical))]" />
+                        : <Radio className="h-4 w-4 text-primary" />
+                      }
                     </div>
-                    <p className="text-xs text-muted-foreground text-pretty">{n.body}</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <p className="text-sm font-semibold text-balance flex-1">{n.title}</p>
+                        <p className="text-[11px] text-muted-foreground/60 shrink-0 whitespace-nowrap">
+                          {format(new Date(n.created_at), 'MMM d, h:mm a')}
+                        </p>
+                      </div>
+                      <p className="text-xs text-muted-foreground text-pretty">{n.body}</p>
+                      {focusLocation && (
+                        <div className="mt-3">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate(
+                              profile?.role === 'resident' ? '/resident/map' : '/dashboard/map',
+                              { state: { focusLocation } },
+                            )}
+                          >
+                            <MapPin className="mr-1.5 h-3.5 w-3.5" />
+                            View in map
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

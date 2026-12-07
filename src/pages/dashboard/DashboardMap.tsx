@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { format } from 'date-fns';
+import { useLocation } from 'react-router-dom';
 import {
   AlertTriangle, Bell, Check, Crosshair, Layers, LocateFixed,
   Map as MapIcon, Maximize2, RefreshCw, Route, RotateCcw, Search, Shield, Undo2, UserPlus, X,
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
+import { getMapFocusLocation } from '@/lib/mapFocus';
 import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
 import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
 import {
@@ -69,9 +71,12 @@ function createIncidentPopup(report: EmergencyReport, onDrawRoute: (() => void) 
 }
 
 export default function DashboardMap({ embedded = false }: { embedded?: boolean }) {
+  const location = useLocation();
+  const mapFocusLocation = useMemo(() => getMapFocusLocation(location.state), [location.state]);
   const mapRef = useRef<L.Map | null>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const notificationFocusLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const boundaryRef = useRef<L.GeoJSON | null>(null);
   const { user, profile } = useAuth();
@@ -225,10 +230,34 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     }).addTo(mapRef.current);
     L.control.scale({ imperial: false, metric: true, maxWidth: 100, position: 'bottomright' }).addTo(mapRef.current);
     routeLayerRef.current = L.layerGroup().addTo(mapRef.current);
+    notificationFocusLayerRef.current = L.layerGroup().addTo(mapRef.current);
     mapRef.current.fitBounds(DIPLAHAN_BOUNDS, { padding: [16, 16] });
 
-    return () => { mapRef.current?.remove(); mapRef.current = null; };
+    return () => {
+      mapRef.current?.remove();
+      mapRef.current = null;
+      notificationFocusLayerRef.current = null;
+    };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const focusLayer = notificationFocusLayerRef.current;
+    if (!map || !focusLayer || !mapFocusLocation) return;
+
+    focusLayer.clearLayers();
+    L.circleMarker([mapFocusLocation.latitude, mapFocusLocation.longitude], {
+      radius: 15,
+      color: '#0f172a',
+      weight: 3,
+      fillColor: '#facc15',
+      fillOpacity: 0.95,
+    })
+      .bindPopup('Notification location')
+      .addTo(focusLayer)
+      .openPopup();
+    map.setView([mapFocusLocation.latitude, mapFocusLocation.longitude], 17, { animate: true });
+  }, [mapFocusLocation]);
 
   useEffect(() => {
     const reportLayer = layerRef.current;

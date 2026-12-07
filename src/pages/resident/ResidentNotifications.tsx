@@ -199,8 +199,23 @@ export default function ResidentNotifications() {
             const focusLocation = getMapFocusLocation({
               focusLocation: { latitude: n.latitude, longitude: n.longitude },
             });
+            const isEmergencyReportAlert = profile?.role !== 'resident'
+              && n.title.toLowerCase().startsWith('new emergency report:');
             return (
-              <Card key={n.id} className="bg-card border-border">
+              <Card
+                key={n.id}
+                className={`bg-card border-border${isEmergencyReportAlert ? ' cursor-pointer hover:border-primary/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
+                role={isEmergencyReportAlert ? 'link' : undefined}
+                tabIndex={isEmergencyReportAlert ? 0 : undefined}
+                aria-label={isEmergencyReportAlert ? 'Open emergency reports' : undefined}
+                onClick={isEmergencyReportAlert ? () => navigate('/dashboard/reports') : undefined}
+                onKeyDown={isEmergencyReportAlert ? event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    navigate('/dashboard/reports');
+                  }
+                } : undefined}
+              >
                 <CardContent className="p-4">
                   <div className="flex items-start gap-3">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-primary/10 border border-primary/20 mt-0.5">
@@ -217,16 +232,23 @@ export default function ResidentNotifications() {
                         </p>
                       </div>
                       <p className="text-xs text-muted-foreground text-pretty">{n.body}</p>
-                      {focusLocation && (
+                      {isEmergencyReportAlert && (
+                        <p className="mt-3 text-xs font-semibold text-primary">Open emergency reports →</p>
+                      )}
+                      {focusLocation && !isEmergencyReportAlert && (
                         <div className="mt-3">
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => navigate(
-                              profile?.role === 'resident' ? '/resident/map' : '/dashboard/map',
-                              { state: { focusLocation } },
-                            )}
+                            onClick={event => {
+                              event.stopPropagation();
+                              navigate(
+                                profile?.role === 'resident' ? '/resident/map' : '/dashboard/map',
+                                { state: { focusLocation } },
+                              );
+                            }}
+                            onKeyDown={event => event.stopPropagation()}
                           >
                             <MapPin className="mr-1.5 h-3.5 w-3.5" />
                             View in map

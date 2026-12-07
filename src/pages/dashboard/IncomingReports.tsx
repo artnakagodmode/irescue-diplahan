@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { getAllReports, updateReportStatus, assignResponder, getReportAssignments, getReportStatusHistory, getStaffProfiles } from '@/lib/api';
+import { getAllReports, getReportById, updateReportStatus, assignResponder, getReportAssignments, getReportStatusHistory, getStaffProfiles } from '@/lib/api';
 import type { EmergencyReport, ReportAssignment, StatusUpdate, Profile, IncidentStatus } from '@/types/index';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import {
-  FileText, Filter, MapPin, Clock, User, ChevronRight,
+  FileText, Filter, Map, MapPin, Clock, User, ChevronRight,
   RefreshCw, AlertTriangle, CheckCircle2, UserPlus, Volume2,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -45,6 +46,8 @@ const SEVERITY_OPTIONS: { value: string; label: string }[] = [
 export default function IncomingReports() {
   const { user, profile } = useAuth();
   const { acknowledgeReport } = useIncidentAlerts();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [reports, setReports] = useState<EmergencyReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
@@ -91,7 +94,7 @@ export default function IncomingReports() {
     return () => window.clearInterval(timer);
   }, [loadReports]);
 
-  const openDetail = async (r: EmergencyReport) => {
+  const openDetail = useCallback(async (r: EmergencyReport) => {
     setSelected(r);
     setNewStatus('');
     setStatusNote('');
@@ -103,6 +106,31 @@ export default function IncomingReports() {
     ]);
     setAssignments(asgn);
     setHistory(hist);
+  }, []);
+
+  useEffect(() => {
+    const reportId = new URLSearchParams(location.search).get('reportId');
+    if (!reportId) return;
+
+    let active = true;
+    void getReportById(reportId).then(report => {
+      if (!active) return;
+      if (!report) {
+        toast.error('The emergency report could not be found.');
+        return;
+      }
+      void openDetail(report);
+    });
+
+    return () => { active = false; };
+  }, [location.search, openDetail]);
+
+  const viewReportMap = (report: EmergencyReport) => {
+    if (report.latitude === null || report.longitude === null) {
+      toast.error('This report does not include GPS coordinates.');
+      return;
+    }
+    navigate(`/dashboard/map?reportId=${encodeURIComponent(report.id)}`);
   };
 
   const handleAssign = async () => {
@@ -169,29 +197,46 @@ export default function IncomingReports() {
         <>
           <div className="space-y-2">
             {reports.map(r => (
-              <button key={r.id} className="w-full text-left" onClick={() => openDetail(r)}>
-                <Card className="bg-card border-border hover:border-primary/30 transition-colors">
-                  <CardContent className="p-4">
-                    <div className="flex items-start gap-3">
-                      <div className={`h-2.5 w-2.5 rounded-full shrink-0 mt-1.5`}
-                        style={{ background: { low: '#22c55e', moderate: '#eab308', high: '#f97316', critical: '#ef4444' }[r.severity] ?? '#aaa' }} />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                          <span className="text-sm font-semibold capitalize">{r.emergency_type}</span>
-                          <span className={`text-xs font-medium severity-${r.severity} capitalize`}>{r.severity}</span>
-                          <span className={`text-[10px] rounded px-1.5 py-0.5 font-medium status-${r.status}`}>{r.status.replace('_',' ')}</span>
+              <div key={r.id} className="flex items-stretch gap-2">
+                <button className="min-w-0 flex-1 text-left" onClick={() => void openDetail(r)}>
+                  <Card className="h-full bg-card border-border hover:border-primary/30 transition-colors">
+                    <CardContent className="p-4">
+                      <div className="flex items-start gap-3">
+                        <div className="h-2.5 w-2.5 rounded-full shrink-0 mt-1.5"
+                          style={{ background: { low: '#22c55e', moderate: '#eab308', high: '#f97316', critical: '#ef4444' }[r.severity] ?? '#aaa' }} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span className="text-sm font-semibold capitalize">{r.emergency_type}</span>
+                            <span className={`text-xs font-medium severity-${r.severity} capitalize`}>{r.severity}</span>
+                            <span className={`text-[10px] rounded px-1.5 py-0.5 font-medium status-${r.status}`}>{r.status.replace('_',' ')}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground/70">
+                            {r.profiles?.full_name && <span className="flex items-center gap-1"><User className="h-3 w-3" />{r.profiles.full_name}</span>}
+                            {(r.address_text || r.latitude !== null) && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{r.address_text || `${r.latitude?.toFixed(4)}, ${r.longitude?.toFixed(4)}`}</span>}
+                            <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{format(new Date(r.created_at), 'MMM d, h:mm a')}</span>
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground/70">
-                          {r.profiles?.full_name && <span className="flex items-center gap-1"><User className="h-3 w-3" />{r.profiles.full_name}</span>}
-                          {(r.address_text || r.latitude) && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{r.address_text || `${r.latitude?.toFixed(4)}, ${r.longitude?.toFixed(4)}`}</span>}
-                          <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{format(new Date(r.created_at), 'MMM d, h:mm a')}</span>
-                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-1" />
                       </div>
-                      <ChevronRight className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-1" />
-                    </div>
-                  </CardContent>
-                </Card>
-              </button>
+                    </CardContent>
+                  </Card>
+                </button>
+                {(r.status === 'open' || r.status === 'in_progress') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto shrink-0 self-center px-3"
+                    disabled={r.latitude === null || r.longitude === null}
+                    title={r.latitude === null || r.longitude === null ? 'GPS coordinates are unavailable for this report.' : 'View this report on the map'}
+                    aria-label={`View map for ${r.emergency_type} report`}
+                    onClick={() => viewReportMap(r)}
+                  >
+                    <Map className="mr-1.5 h-3.5 w-3.5" />
+                    View map
+                  </Button>
+                )}
+              </div>
             ))}
           </div>
           {reports.length < total && (
@@ -224,6 +269,20 @@ export default function IncomingReports() {
                   <Volume2 className="mr-2 h-4 w-4" />
                   Acknowledge and silence siren
                 </Button>
+                {(selected.status === 'open' || selected.status === 'in_progress') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 w-full"
+                    disabled={selected.latitude === null || selected.longitude === null}
+                    title={selected.latitude === null || selected.longitude === null ? 'GPS coordinates are unavailable for this report.' : 'View this report on the map'}
+                    onClick={() => viewReportMap(selected)}
+                  >
+                    <Map className="mr-2 h-4 w-4" />
+                    View map
+                  </Button>
+                )}
               </DialogHeader>
 
               <div className="space-y-5 mt-2">

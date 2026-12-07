@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { getAllReports } from '@/lib/api';
 
@@ -15,6 +16,7 @@ const IncidentAlertContext = createContext<IncidentAlertContextValue | null>(nul
 
 export function IncidentAlertProvider({ children }: { children: React.ReactNode }) {
   const { profile } = useAuth();
+  const navigate = useNavigate();
   const [soundEnabled, setSoundEnabled] = useState(false);
   const soundEnabledRef = useRef(false);
   const alarmAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -179,6 +181,10 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
               duration: Number.POSITIVE_INFINITY,
               id: `incident-${report.id}`,
               action: {
+                label: 'View report',
+                onClick: () => navigate(`/dashboard/reports?reportId=${encodeURIComponent(report.id)}`),
+              },
+              cancel: {
                 label: 'Acknowledge',
                 onClick: () => acknowledgeReport(report.id),
               },
@@ -197,6 +203,10 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
                 duration: Number.POSITIVE_INFINITY,
                 id: `incident-${report.id}`,
                 action: {
+                  label: 'View report',
+                  onClick: () => navigate(`/dashboard/reports?reportId=${encodeURIComponent(report.id)}`),
+                },
+                cancel: {
                   label: 'Acknowledge',
                   onClick: () => acknowledgeReport(report.id),
                 },
@@ -227,7 +237,7 @@ export function IncidentAlertProvider({ children }: { children: React.ReactNode 
       removePendingAudioUnlock();
       stopAlarm();
     };
-  }, [acknowledgeReport, getAcknowledgedIds, isStaff, removePendingAudioUnlock, startAlarm, stopAlarm]);
+  }, [acknowledgeReport, getAcknowledgedIds, isStaff, navigate, removePendingAudioUnlock, startAlarm, stopAlarm]);
 
   return (
     <IncidentAlertContext.Provider value={{ soundEnabled, enableSound, acknowledgeReport }}>

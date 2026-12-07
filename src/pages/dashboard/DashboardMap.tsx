@@ -17,7 +17,7 @@ import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/d
 import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
 import {
   assignResponder, createSafeRoute, dispatchNotification, getAllReports,
-  getEvacuationCenters, getIotDevices, getSafeRoutes, getStaffProfiles,
+  getEvacuationCenters, getIotDevices, getReportById, getSafeRoutes, getStaffProfiles,
 } from '@/lib/api';
 import type { EmergencyReport, EvacuationCenter, IotDevice, Profile, SafeRoute } from '@/types/index';
 
@@ -73,6 +73,7 @@ function createIncidentPopup(report: EmergencyReport, onDrawRoute: (() => void) 
 export default function DashboardMap({ embedded = false }: { embedded?: boolean }) {
   const location = useLocation();
   const mapFocusLocation = useMemo(() => getMapFocusLocation(location.state), [location.state]);
+  const mapFocusReportId = useMemo(() => new URLSearchParams(location.search).get('reportId'), [location.search]);
   const mapRef = useRef<L.Map | null>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -102,10 +103,13 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const [savingRoute, setSavingRoute] = useState(false);
   const seenReportIdsRef = useRef<Set<string> | null>(null);
   const pulsingReportsRef = useRef<Map<string, number>>(new Map());
+  const requestedFocusReportIdRef = useRef<string | null>(null);
+  const focusedReportIdRef = useRef<string | null>(null);
   const [pulsingReportIds, setPulsingReportIds] = useState<Set<string>>(new Set());
   const canAssignResponders = profile?.role === 'supervisor' || profile?.role === 'admin';
 
   const filteredReports = useMemo(() => reports.filter(report => {
+    if (report.id === mapFocusReportId) return true;
     const query = searchText.trim().toLowerCase();
     if (query && !`${report.emergency_type} ${report.address_text ?? ''} ${report.description ?? ''}`.toLowerCase().includes(query)) return false;
     if (incidentFilter !== 'all' && report.emergency_type !== incidentFilter) return false;
@@ -119,7 +123,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
       if (Number.isFinite(days) && Date.now() - new Date(report.created_at).getTime() > days * 24 * 60 * 60 * 1000) return false;
     }
     return true;
-  }), [reports, searchText, incidentFilter, statusFilter, barangayFilter, dateFilter]);
+  }), [reports, searchText, incidentFilter, statusFilter, barangayFilter, dateFilter, mapFocusReportId]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -161,13 +165,18 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
       if (expiresAt <= now || !activeReportIds.has(id)) pulsingReportsRef.current.delete(id);
     });
     setPulsingReportIds(new Set(pulsingReportsRef.current.keys()));
-    setReports(rRes.data);
+    setReports(current => {
+      const focusedReport = current.find(report => report.id === mapFocusReportId);
+      return focusedReport && !rRes.data.some(report => report.id === focusedReport.id)
+        ? [...rRes.data, focusedReport]
+        : rRes.data;
+    });
     setSelected(current => current ? rRes.data.find(report => report.id === current.id) ?? current : null);
     setCenters(cData);
     setDevices(deviceData);
     setSafeRoutes(routes);
     setLoading(false);
-  }, []);
+  }, [mapFocusReportId]);
 
   const startRouteDrawing = useCallback((report: EmergencyReport) => {
     if (report.emergency_type !== 'landslide' || !canAssignResponders) return;
@@ -180,6 +189,28 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   }, [canAssignResponders]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (!mapFocusReportId) {
+      requestedFocusReportIdRef.current = null;
+      focusedReportIdRef.current = null;
+      return;
+    }
+    if (requestedFocusReportIdRef.current === mapFocusReportId) return;
+
+    requestedFocusReportIdRef.current = mapFocusReportId;
+    let active = true;
+    void getReportById(mapFocusReportId).then(report => {
+      if (!active) return;
+      if (!report) {
+        toast.error('The requested emergency report could not be found.');
+        return;
+      }
+      setReports(current => current.some(item => item.id === report.id) ? current : [report, ...current]);
+    });
+
+    return () => { active = false; };
+  }, [mapFocusReportId]);
 
   useEffect(() => {
     if (canAssignResponders) getStaffProfiles().then(setStaff);
@@ -260,6 +291,39 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   }, [mapFocusLocation]);
 
   useEffect(() => {
+    if (!mapFocusReportId) return;
+    if (focusedReportIdRef.current === mapFocusReportId) return;
+
+    const report = reports.find(item => item.id === mapFocusReportId);
+    const map = mapRef.current;
+    const focusLayer = notificationFocusLayerRef.current;
+    if (!report || !map || !focusLayer) return;
+
+    focusedReportIdRef.current = mapFocusReportId;
+    setSelected(report);
+    setResponderId('');
+    setDispatchOpen(canAssignResponders && (report.status === 'open' || report.status === 'in_progress'));
+
+    if (report.latitude === null || report.longitude === null) {
+      toast.error('This report does not include GPS coordinates.');
+      return;
+    }
+
+    focusLayer.clearLayers();
+    L.circleMarker([report.latitude, report.longitude], {
+      radius: 17,
+      color: '#0f172a',
+      weight: 3,
+      fillColor: '#facc15',
+      fillOpacity: 0.95,
+    })
+      .bindPopup('Emergency report location')
+      .addTo(focusLayer)
+      .openPopup();
+    map.setView([report.latitude, report.longitude], 17, { animate: true });
+  }, [mapFocusReportId, reports, canAssignResponders]);
+
+  useEffect(() => {
     const reportLayer = layerRef.current;
     if (!reportLayer) return;
     reportLayer.clearLayers();
@@ -298,6 +362,9 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .on('click', event => {
           L.DomEvent.stopPropagation(event.originalEvent);
           setSelected(r);
+          setResponderId('');
+          setDispatchOpen(canAssignResponders);
+          mapRef.current?.setView([r.latitude, r.longitude], 17, { animate: true });
         })
         .addTo(reportLayer);
     });
@@ -589,7 +656,11 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
             <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
               {selected.latitude !== null && selected.longitude !== null && (
                 <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={pingSelectedLocation}>
-                  <LocateFixed className="mr-1.5 h-3.5 w-3.5" />Ping location
+                  {canAssignResponders
+                    ? <UserPlus className="mr-1.5 h-3.5 w-3.5" />
+                    : <LocateFixed className="mr-1.5 h-3.5 w-3.5" />
+                  }
+                  {canAssignResponders ? 'Dispatch responder' : 'Center map'}
                 </Button>
               )}
               {dispatchOpen && canAssignResponders && (

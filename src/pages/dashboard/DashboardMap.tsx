@@ -2,23 +2,24 @@ import L from 'leaflet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { format } from 'date-fns';
-import { useLocation } from 'react-router-dom';
 import {
   AlertTriangle, Bell, Check, Crosshair, Layers, LocateFixed,
-  Map as MapIcon, Maximize2, RefreshCw, Route, RotateCcw, Search, Shield, Undo2, UserPlus, X,
+  Map as MapIcon, Maximize2, RefreshCw, Route, Search, Shield, Undo2, UserPlus, X,
 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
-import { getMapFocusLocation } from '@/lib/mapFocus';
-import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
 import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
+import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
 import {
   assignResponder, createSafeRoute, dispatchNotification, getAllReports,
   getEvacuationCenters, getIotDevices, getReportById, getSafeRoutes, getStaffProfiles,
 } from '@/lib/api';
+import { calculateLandslideDetourCandidates, formatRouteDistance, type RoadRoute } from '@/lib/localRouting';
+import { getMapFocusLocation } from '@/lib/mapFocus';
 import type { EmergencyReport, EvacuationCenter, IotDevice, Profile, SafeRoute } from '@/types/index';
 
 delete (L.Icon.Default.prototype as unknown as Record<string, unknown>)._getIconUrl;
@@ -39,7 +40,7 @@ const shelterIcon = markerIcon('#64748b', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1
 
 interface SelectedReport extends EmergencyReport { _selected?: boolean }
 
-function createIncidentPopup(report: EmergencyReport, onDrawRoute: (() => void) | null) {
+function createIncidentPopup(report: EmergencyReport, onGenerateRoute: (() => void) | null) {
   const content = document.createElement('div');
   const heading = document.createElement('strong');
   heading.textContent = `${report.emergency_type} incident`;
@@ -55,14 +56,14 @@ function createIncidentPopup(report: EmergencyReport, onDrawRoute: (() => void) 
     content.append(address);
   }
 
-  if (onDrawRoute) {
+  if (onGenerateRoute) {
     const routeButton = document.createElement('button');
     routeButton.type = 'button';
-    routeButton.textContent = 'Draw alternate route';
+    routeButton.textContent = 'Generate road detours';
     routeButton.className = 'mt-2 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-700';
     routeButton.addEventListener('click', event => {
       event.stopPropagation();
-      onDrawRoute();
+      onGenerateRoute();
     });
     content.append(routeButton);
   }
@@ -100,6 +101,8 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const [drawingRoute, setDrawingRoute] = useState(false);
   const [routePoints, setRoutePoints] = useState<SafeRoute['path']>([]);
   const [routeTitle, setRouteTitle] = useState('Landslide detour');
+  const [generatedRoutes, setGeneratedRoutes] = useState<RoadRoute[]>([]);
+  const [selectedGeneratedRouteIndex, setSelectedGeneratedRouteIndex] = useState(0);
   const [savingRoute, setSavingRoute] = useState(false);
   const seenReportIdsRef = useRef<Set<string> | null>(null);
   const pulsingReportsRef = useRef<Map<string, number>>(new Map());
@@ -181,11 +184,47 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const startRouteDrawing = useCallback((report: EmergencyReport) => {
     if (report.emergency_type !== 'landslide' || !canAssignResponders) return;
     setSelected(report);
+    setGeneratedRoutes([]);
+    setSelectedGeneratedRouteIndex(0);
     setRoutePoints([]);
     setRouteTitle('Landslide detour');
     setDispatchOpen(false);
     setDrawingRoute(true);
-    toast.info('Click the map to draw a route around the landslide. Add at least two points.');
+    toast.info('Click the map to draw a proposal. Add at least two points, staying on roads where possible.');
+  }, [canAssignResponders]);
+
+  const generateRouteCandidates = useCallback((report: EmergencyReport) => {
+    if (report.emergency_type !== 'landslide' || !canAssignResponders) return;
+    if (report.status !== 'open' && report.status !== 'in_progress') {
+      toast.error('Generate detours only for open or in-progress landslide reports.');
+      return;
+    }
+    if (report.latitude === null || report.longitude === null) {
+      toast.error('This landslide report does not include GPS coordinates.');
+      return;
+    }
+
+    setSelected(report);
+    setDispatchOpen(false);
+    setGeneratedRoutes([]);
+    setSelectedGeneratedRouteIndex(0);
+    setRoutePoints([]);
+    setDrawingRoute(false);
+    const candidates = calculateLandslideDetourCandidates([report.latitude, report.longitude]);
+    if (candidates.length === 0) {
+      toast.error('No road-following detour candidates were found around this report. You can draw a route manually.');
+      return;
+    }
+
+    setGeneratedRoutes(candidates);
+    setSelectedGeneratedRouteIndex(0);
+    setRoutePoints(candidates[0].points.map(([latitude, longitude]) => ({ latitude, longitude })));
+    setRouteTitle('Landslide detour 1');
+    mapRef.current?.fitBounds(
+      L.latLngBounds(candidates[0].points.map(([latitude, longitude]) => L.latLng(latitude, longitude))),
+      { padding: [40, 40], maxZoom: 16 },
+    );
+    toast.info(`Generated ${candidates.length} approximate road route${candidates.length === 1 ? '' : 's'}. Review road conditions before publishing.`);
   }, [canAssignResponders]);
 
   useEffect(() => { loadData(); }, [loadData]);
@@ -355,8 +394,10 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .bindTooltip(`${pulsingReportIds.has(r.id) ? 'NEW · ' : ''}${r.emergency_type.toUpperCase()} · ${r.severity.toUpperCase()}`, { direction: 'top' })
         .bindPopup(createIncidentPopup(
           r,
-          r.emergency_type === 'landslide' && canAssignResponders
-            ? () => startRouteDrawing(r)
+          r.emergency_type === 'landslide'
+          && (r.status === 'open' || r.status === 'in_progress')
+          && canAssignResponders
+            ? () => generateRouteCandidates(r)
             : null,
         ))
         .on('click', event => {
@@ -378,13 +419,13 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .bindTooltip(c.name, { direction: 'top' })
         .addTo(reportLayer);
     });
-  }, [filteredReports, reports, centers, devices, pulsingReportIds, canAssignResponders, startRouteDrawing]);
+  }, [filteredReports, reports, centers, devices, pulsingReportIds, canAssignResponders, generateRouteCandidates]);
 
   useEffect(() => {
     const map = mapRef.current;
     const routeLayer = routeLayerRef.current;
     if (!map || !routeLayer) return;
-    const addRoute = (points: SafeRoute['path'], title: string, draft = false) => {
+    const addRoute = (points: SafeRoute['path'], title: string, draft = false, generated = false) => {
       const latLngs = points.map(point => L.latLng(point.latitude, point.longitude));
       if (latLngs.length < 2) return;
       L.polyline(latLngs, {
@@ -392,22 +433,24 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         weight: 10,
         opacity: 0.9,
         lineCap: 'round',
-        dashArray: draft ? '8 10' : undefined,
+        dashArray: draft && !generated ? '8 10' : undefined,
       }).addTo(routeLayer);
       const line = L.polyline(latLngs, {
         color: draft ? '#f59e0b' : '#15803d',
         weight: 6,
         opacity: 1,
         lineCap: 'round',
-        dashArray: draft ? '8 10' : undefined,
+        dashArray: draft && !generated ? '8 10' : undefined,
       }).addTo(routeLayer);
       const content = document.createElement('div');
       const heading = document.createElement('strong');
       heading.textContent = title;
       const note = document.createElement('p');
       note.textContent = draft
-        ? 'Draft route — click the map to add safe waypoints.'
-        : 'Operator-drawn route. Confirm road access and safety with responders before travel.';
+        ? generated
+          ? 'Automatically generated road candidate. Review the route and confirm current access before publishing.'
+          : 'Manual draft — click the map to add waypoints.'
+        : 'Staff-published route proposal. Confirm road access and safety with responders before travel.';
       content.append(heading, note);
       line.bindPopup(content);
     };
@@ -419,10 +462,12 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         .map(report => report.id),
     );
     safeRoutes
-      .filter(route => route.report_id !== null && activeReportIds.has(route.report_id))
+      .filter(route => route.is_active && route.report_id !== null && activeReportIds.has(route.report_id))
       .forEach(route => addRoute(route.path, route.title));
-    if (routePoints.length >= 2) addRoute(routePoints, routeTitle, true);
+    const isGeneratedPreview = generatedRoutes.length > 0 && !drawingRoute;
+    if (routePoints.length >= 2) addRoute(routePoints, routeTitle, true, isGeneratedPreview);
     routePoints.forEach((point, index) => {
+      if (isGeneratedPreview && index !== 0 && index !== routePoints.length - 1) return;
       L.circleMarker([point.latitude, point.longitude], {
         radius: index === 0 || index === routePoints.length - 1 ? 6 : 4,
         color: '#fff',
@@ -431,7 +476,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         fillOpacity: 1,
       }).addTo(routeLayer);
     });
-  }, [reports, routePoints, routeTitle, safeRoutes]);
+  }, [reports, routePoints, routeTitle, safeRoutes, generatedRoutes, drawingRoute]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -491,10 +536,16 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
   const cancelRouteDrawing = () => {
     setDrawingRoute(false);
     setRoutePoints([]);
+    setGeneratedRoutes([]);
+    setSelectedGeneratedRouteIndex(0);
   };
 
   const handleSaveRoute = async () => {
     if (!selected || !user || routePoints.length < 2 || routeTitle.trim() === '') return;
+    if (routePoints.length > 100) {
+      toast.error('This route exceeds the 100-point publication limit. Choose a shorter candidate or draw a simpler route.');
+      return;
+    }
     setSavingRoute(true);
     const result = await createSafeRoute({
       report_id: selected.id,
@@ -511,6 +562,8 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     setSafeRoutes(routes => [newRoute, ...routes.filter(route => route.report_id !== selected.id)]);
     setDrawingRoute(false);
     setRoutePoints([]);
+    setGeneratedRoutes([]);
+    setSelectedGeneratedRouteIndex(0);
     const notice = await dispatchNotification({
       title: 'Landslide detour available',
       body: `${newRoute.title} is now shown on the resident incident map. Confirm current road access and safety with responders before travel.`,
@@ -682,7 +735,9 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
                   </Button>
                 </div>
               )}
-              {selected.emergency_type === 'landslide' && canAssignResponders && (
+              {selected.emergency_type === 'landslide'
+                && (selected.status === 'open' || selected.status === 'in_progress')
+                && canAssignResponders && (
                 <div className="space-y-2 rounded border border-amber-300 bg-white p-2 text-black">
                   {drawingRoute ? (
                     <>
@@ -706,12 +761,61 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
                         <Check className="mr-1 h-3.5 w-3.5" />{savingRoute ? 'Publishing…' : 'Publish route to residents'}
                       </Button>
                     </>
+                  ) : generatedRoutes.length > 0 ? (
+                    <>
+                      <p className="text-xs font-semibold"><Route className="mr-1 inline h-3.5 w-3.5" />Review generated detours</p>
+                      <p className="text-[11px] leading-relaxed">
+                        Candidates follow mapped roads and avoid an approximate 250 m circle around this report. They are not verified safe; confirm conditions with responders.
+                      </p>
+                      <div className="flex flex-wrap gap-1.5" aria-label="Choose a generated detour">
+                        {generatedRoutes.map((route, index) => (
+                          <Button
+                            key={`${route.startNodeId}-${route.destinationNodeId}-${index}`}
+                            size="sm"
+                            variant={selectedGeneratedRouteIndex === index ? 'default' : 'outline'}
+                            className="h-7 px-2 text-[10px]"
+                            onClick={() => {
+                              setSelectedGeneratedRouteIndex(index);
+                              setRoutePoints(route.points.map(([latitude, longitude]) => ({ latitude, longitude })));
+                              setRouteTitle(`Landslide detour ${index + 1}`);
+                              mapRef.current?.fitBounds(
+                                L.latLngBounds(route.points.map(([latitude, longitude]) => L.latLng(latitude, longitude))),
+                                { padding: [40, 40], maxZoom: 16 },
+                              );
+                            }}
+                          >
+                            Option {index + 1} · {formatRouteDistance(route.distanceMeters)}
+                          </Button>
+                        ))}
+                      </div>
+                      <Input value={routeTitle} onChange={event => setRouteTitle(event.target.value)} maxLength={160} aria-label="Safe route name" className="h-8 border-slate-300 bg-white text-xs text-black" />
+                      {routePoints.length > 100 && (
+                        <p className="text-[10px] text-red-700">
+                          This candidate has {routePoints.length} points; routes must have no more than 100 points to publish.
+                        </p>
+                      )}
+                      <p className="text-[10px] leading-relaxed">Route preview: solid amber follows the mapped-road candidate.</p>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" className="h-8 flex-1 border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={cancelRouteDrawing} disabled={savingRoute}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" className="h-8 flex-1 text-xs" onClick={() => void handleSaveRoute()} disabled={routePoints.length < 2 || routePoints.length > 100 || !routeTitle.trim() || savingRoute}>
+                          <Check className="mr-1 h-3.5 w-3.5" />{savingRoute ? 'Publishing…' : 'Publish selected'}
+                        </Button>
+                      </div>
+                      <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={() => startRouteDrawing(selected)}>
+                        <Route className="mr-1.5 h-3.5 w-3.5" />Draw manually instead
+                      </Button>
+                    </>
                   ) : (
                     <>
                       <p className="text-xs font-semibold"><Route className="mr-1 inline h-3.5 w-3.5" />Landslide detour</p>
-                      <p className="text-[11px] leading-relaxed">Draw a proposed route around the affected area and publish it to the resident incident map.</p>
+                      <p className="text-[11px] leading-relaxed">Generate road-following options around this report, review one, then publish it for residents.</p>
+                      <Button size="sm" className="h-8 w-full text-xs" onClick={() => generateRouteCandidates(selected)}>
+                        <Route className="mr-1.5 h-3.5 w-3.5" />Generate road detours
+                      </Button>
                       <Button size="sm" variant="outline" className="h-8 w-full border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={() => startRouteDrawing(selected)}>
-                        <Route className="mr-1.5 h-3.5 w-3.5" />Draw alternate route
+                        <Route className="mr-1.5 h-3.5 w-3.5" />Draw manually
                       </Button>
                     </>
                   )}

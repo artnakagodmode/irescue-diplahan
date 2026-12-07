@@ -56,6 +56,8 @@ interface RoutePathCandidate extends FoundRoadPath {
 
 export interface RoadRoute {
   points: Coordinate[];
+  segments?: Coordinate[][];
+  offRoadConnectors?: Coordinate[][];
   nodeIds: string[];
   startNodeId: string;
   destinationNodeId: string;
@@ -82,7 +84,8 @@ export type RoadRouteAlternativesResult =
   | { routes: []; unavailableReason: RoadRouteUnavailableReason };
 
 const EARTH_RADIUS_METERS = 6_371_008.8;
-const MAX_SNAP_DISTANCE_METERS = 1_500;
+const MAX_START_SNAP_DISTANCE_METERS = 300;
+const MAX_DESTINATION_SNAP_DISTANCE_METERS = 500;
 const ROAD_WAYS = roadData.ways as RoadWay[];
 
 const ROAD_LABELS: Record<string, string> = {
@@ -442,10 +445,10 @@ function getSnapCandidates(start: Coordinate, destination: Coordinate) {
     const point: Coordinate = [node.latitude, node.longitude];
     const distanceToStart = distanceBetween(start, point);
     const distanceToDestination = distanceBetween(destination, point);
-    if (distanceToStart <= MAX_SNAP_DISTANCE_METERS) {
+    if (distanceToStart <= MAX_START_SNAP_DISTANCE_METERS) {
       startCandidates.push({ node, distanceMeters: distanceToStart });
     }
-    if (distanceToDestination <= MAX_SNAP_DISTANCE_METERS) {
+    if (distanceToDestination <= MAX_DESTINATION_SNAP_DISTANCE_METERS) {
       destinationCandidates.set(node.id, distanceToDestination);
     }
   }
@@ -503,6 +506,275 @@ function findRoadPath(
   return path
     ? { path, unavailableReason: null }
     : { path: null, unavailableReason: 'disconnected' };
+}
+
+function findNearestGraphNode(point: Coordinate, maxDistanceMeters: number): RoadNode | null {
+  let nearest: RoadNode | null = null;
+  let nearestDistance = maxDistanceMeters;
+  for (const node of getRoadGraph().nodes.values()) {
+    const distance = distanceBetween(point, [node.latitude, node.longitude]);
+    if (distance >= nearestDistance) continue;
+    nearest = node;
+    nearestDistance = distance;
+  }
+  return nearest;
+}
+
+function findRoadPathToNode(
+  start: Coordinate,
+  destinationNode: RoadNode,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): { path: FoundRoadPath; unavailableReason: null } | { path: null; unavailableReason: RoadRouteUnavailableReason } {
+  const destination: Coordinate = [destinationNode.latitude, destinationNode.longitude];
+  const { startCandidates } = getSnapCandidates(start, destination);
+  if (startCandidates.length === 0) return { path: null, unavailableReason: 'start-outside-coverage' };
+  const eligibleStartCandidates = startCandidates.filter(candidate => (
+    !isSegmentAvoided(start, [candidate.node.latitude, candidate.node.longitude], avoidanceAreas)
+  ));
+  const path = findPathFromCandidates(
+    eligibleStartCandidates,
+    new Map([[destinationNode.id, 0]]),
+    destination,
+    avoidanceAreas,
+  );
+  return path
+    ? { path, unavailableReason: null }
+    : { path: null, unavailableReason: 'disconnected' };
+}
+
+function findRoadPathFromNode(
+  startNode: RoadNode,
+  destination: Coordinate,
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): { path: FoundRoadPath; unavailableReason: null } | { path: null; unavailableReason: RoadRouteUnavailableReason } {
+  const start: Coordinate = [startNode.latitude, startNode.longitude];
+  const { destinationCandidates } = getSnapCandidates(start, destination);
+  if (destinationCandidates.size === 0) {
+    return { path: null, unavailableReason: 'destination-outside-coverage' };
+  }
+  const graph = getRoadGraph();
+  const eligibleDestinationCandidates = new Map(
+    [...destinationCandidates].filter(([nodeId]) => {
+      const node = graph.nodes.get(nodeId);
+      return node && !isSegmentAvoided(destination, [node.latitude, node.longitude], avoidanceAreas);
+    }),
+  );
+  const path = findPathFromCandidates(
+    [{ node: startNode, distanceMeters: 0 }],
+    eligibleDestinationCandidates,
+    destination,
+    avoidanceAreas,
+  );
+  return path
+    ? { path, unavailableReason: null }
+    : { path: null, unavailableReason: 'disconnected' };
+}
+
+function getCoordinateAtDistance(center: Coordinate, bearingDegrees: number, distanceMeters: number): Coordinate {
+  const bearing = bearingDegrees * Math.PI / 180;
+  const latitude = center[0] + distanceMeters * Math.cos(bearing) / EARTH_RADIUS_METERS * 180 / Math.PI;
+  const longitude = center[1] + distanceMeters * Math.sin(bearing)
+    / (EARTH_RADIUS_METERS * Math.cos(center[0] * Math.PI / 180)) * 180 / Math.PI;
+  return [latitude, longitude];
+}
+
+function findNearestRoadNode(
+  target: Coordinate,
+  hazard: RouteAvoidanceArea,
+  maxDistanceMeters: number,
+): RoadNode | null {
+  let nearest: RoadNode | null = null;
+  let nearestDistance = maxDistanceMeters;
+  for (const node of getRoadGraph().nodes.values()) {
+    const point: Coordinate = [node.latitude, node.longitude];
+    if (distanceBetween(hazard.center, point) <= hazard.radiusMeters + 25) continue;
+    const distance = distanceBetween(target, point);
+    if (distance >= nearestDistance) continue;
+    nearest = node;
+    nearestDistance = distance;
+  }
+  return nearest;
+}
+
+function simplifyPolyline(points: Coordinate[], toleranceMeters: number): Coordinate[] {
+  if (points.length <= 2) return points;
+  const kept = new Set([0, points.length - 1]);
+  const segments: Array<[number, number]> = [[0, points.length - 1]];
+
+  while (segments.length > 0) {
+    const segment = segments.pop();
+    if (!segment) continue;
+    const [startIndex, endIndex] = segment;
+    let farthestIndex = -1;
+    let farthestDistance = toleranceMeters;
+    for (let index = startIndex + 1; index < endIndex; index += 1) {
+      const distance = distanceToSegment(points[index], points[startIndex], points[endIndex]);
+      if (distance <= farthestDistance) continue;
+      farthestIndex = index;
+      farthestDistance = distance;
+    }
+    if (farthestIndex < 0) continue;
+    kept.add(farthestIndex);
+    segments.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
+  }
+
+  return points.filter((_, index) => kept.has(index));
+}
+
+export function calculateLandslideDetourCandidates(
+  location: Coordinate,
+  maxRoutes = 3,
+): RoadRoute[] {
+  const hazard: RouteAvoidanceArea = { center: location, radiusMeters: 250 };
+  const bearings = [0, 45, 90, 135, 180, 225, 270, 315];
+  const nodes = bearings.map(bearing => findNearestRoadNode(
+    getCoordinateAtDistance(location, bearing, 600),
+    hazard,
+    450,
+  ));
+  const oppositePairs = [[0, 4], [1, 5], [2, 6], [3, 7]];
+  const routes = new Map<string, RoadRoute>();
+
+  oppositePairs.forEach(([startIndex, destinationIndex]) => {
+    const startNode = nodes[startIndex];
+    const destinationNode = nodes[destinationIndex];
+    if (!startNode || !destinationNode || startNode.id === destinationNode.id) return;
+
+    const destination: Coordinate = [destinationNode.latitude, destinationNode.longitude];
+    const path = findPathFromCandidates(
+      [{ node: startNode, distanceMeters: 0 }],
+      new Map([[destinationNode.id, 0]]),
+      destination,
+      [hazard],
+    );
+    if (!path || path.nodeIds.length < 2) return;
+
+    const route = createRoadRoute(path);
+    if (route.points.length > 100) {
+      const simplifiedPoints = [2, 5, 10, 15]
+        .map(tolerance => simplifyPolyline(route.points, tolerance))
+        .find(points => points.length <= 100
+          && !roadRouteIntersectsAvoidanceAreas({ ...route, points }, [hazard]));
+      if (!simplifiedPoints) return;
+      route.points = simplifiedPoints;
+    }
+    const forwardKey = route.nodeIds.join('|');
+    const reverseKey = [...route.nodeIds].reverse().join('|');
+    const key = forwardKey < reverseKey ? forwardKey : reverseKey;
+    if (!routes.has(key)) routes.set(key, route);
+  });
+
+  const routeLimit = Math.max(1, Math.min(3, Math.floor(maxRoutes)));
+  return [...routes.values()]
+    .sort((first, second) => first.distanceMeters - second.distanceMeters)
+    .slice(0, routeLimit);
+}
+
+function polylineDistance(points: readonly Coordinate[]): number {
+  return points.slice(1).reduce(
+    (total, point, index) => total + distanceBetween(points[index], point),
+    0,
+  );
+}
+
+function appendDistinctPoints(target: Coordinate[], points: readonly Coordinate[]) {
+  points.forEach(point => {
+    const previous = target[target.length - 1];
+    if (!previous || distanceBetween(previous, point) > 1) target.push(point);
+  });
+}
+
+function getRouteNodeIds(points: readonly Coordinate[]): string[] {
+  const graph = getRoadGraph();
+  const nodeIdsByCoordinate = new Map<string, string>();
+  graph.nodes.forEach(node => {
+    nodeIdsByCoordinate.set(`${node.latitude.toFixed(6)},${node.longitude.toFixed(6)}`, node.id);
+  });
+  return points.flatMap(point => {
+    const nodeId = nodeIdsByCoordinate.get(`${point[0].toFixed(6)},${point[1].toFixed(6)}`);
+    return nodeId ? [nodeId] : [];
+  });
+}
+
+function isPolylineAvoided(
+  points: readonly Coordinate[],
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+): boolean {
+  return points.some((point, index) => index < points.length - 1
+    && avoidanceAreas.some(area => distanceToSegment(area.center, point, points[index + 1]) <= area.radiusMeters));
+}
+
+export function calculateRoadRouteThroughPublishedDetour(
+  start: Coordinate,
+  destination: Coordinate,
+  publishedPath: readonly Coordinate[],
+  avoidanceAreas: readonly RouteAvoidanceArea[],
+  detourTitle: string,
+): RoadRouteResult {
+  if (publishedPath.length < 2 || isPolylineAvoided(publishedPath, avoidanceAreas)) {
+    return { route: null, unavailableReason: 'disconnected' };
+  }
+
+  const routes: RoadRoute[] = [];
+  const orientations = [publishedPath, [...publishedPath].reverse()];
+  orientations.forEach(path => {
+    const entryNode = findNearestGraphNode(path[0], 50);
+    const exitNode = findNearestGraphNode(path[path.length - 1], 50);
+    if (!entryNode || !exitNode) return;
+    const entryPoint: Coordinate = [entryNode.latitude, entryNode.longitude];
+    const exitPoint: Coordinate = [exitNode.latitude, exitNode.longitude];
+    if (isSegmentAvoided(entryPoint, path[0], avoidanceAreas)
+      || isSegmentAvoided(path[path.length - 1], exitPoint, avoidanceAreas)) return;
+
+    const approach = findRoadPathToNode(start, entryNode, avoidanceAreas);
+    if (!approach.path) return;
+    const continuation = findRoadPathFromNode(exitNode, destination, avoidanceAreas);
+    if (!continuation.path) return;
+
+    const approachRoute = createRoadRoute(approach.path);
+    const continuationRoute = createRoadRoute(continuation.path);
+    const points: Coordinate[] = [];
+    appendDistinctPoints(points, approachRoute.points);
+    appendDistinctPoints(points, path);
+    appendDistinctPoints(points, continuationRoute.points);
+    const offRoadConnectors: Coordinate[][] = [];
+    if (distanceBetween(entryPoint, path[0]) > 1) offRoadConnectors.push([entryPoint, path[0]]);
+    if (distanceBetween(path[path.length - 1], exitPoint) > 1) {
+      offRoadConnectors.push([path[path.length - 1], exitPoint]);
+    }
+    const pathNodeIds = getRouteNodeIds(path);
+    const nodeIds = [
+      ...approachRoute.nodeIds,
+      ...pathNodeIds,
+      ...continuationRoute.nodeIds,
+    ].filter((nodeId, index, all) => index === 0 || nodeId !== all[index - 1]);
+    const routeTitle = detourTitle.trim() || 'published landslide detour';
+    const instructions = [
+      ...approachRoute.instructions.filter(instruction => !instruction.startsWith('You are already')),
+      `Follow the published detour "${routeTitle}" around the reported landslide.`,
+      ...continuationRoute.instructions.filter(instruction => !instruction.startsWith('You are already')),
+    ];
+
+    routes.push({
+      points,
+      segments: [approachRoute.points, [...path], continuationRoute.points]
+        .filter(segment => segment.length > 1),
+      offRoadConnectors,
+      nodeIds,
+      startNodeId: approachRoute.startNodeId,
+      destinationNodeId: continuationRoute.destinationNodeId,
+      distanceMeters: approachRoute.distanceMeters
+        + offRoadConnectors.reduce((total, connector) => total + polylineDistance(connector), 0)
+        + polylineDistance(path)
+        + continuationRoute.distanceMeters,
+      instructions,
+    });
+  });
+
+  const route = routes.sort((first, second) => first.distanceMeters - second.distanceMeters)[0];
+  return route
+    ? { route, unavailableReason: null }
+    : { route: null, unavailableReason: 'disconnected' };
 }
 
 function hasPrefix(nodeIds: string[], prefix: string[]): boolean {

@@ -1,26 +1,26 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
 import L from 'leaflet';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import 'leaflet/dist/leaflet.css';
+import { AlertTriangle, LocateFixed, MapPin, RefreshCw, Shield } from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
+import { DIPLAHAN_BOUNDS, DIPLAHAN_CENTER, diplomahanBoundaries } from '@/data/diplahan-boundary';
 import { getActiveReports, getEvacuationCenters, getSafeRoutes } from '@/lib/api';
-import { getMapFocusLocation } from '@/lib/mapFocus';
 import { findApproximateBarangayLocation } from '@/lib/geocoding';
+import type { RoadRoute, RoadRouteUnavailableReason, RouteAvoidanceArea } from '@/lib/localRouting';
 import {
   calculateRoadRoute,
-  calculateRoadRouteAlternatives,
+  calculateRoadRouteThroughPublishedDetour,
   formatRouteDistance,
   roadRouteIntersectsAvoidanceAreas,
 } from '@/lib/localRouting';
-import type { RoadRoute, RoadRouteUnavailableReason, RouteAvoidanceArea } from '@/lib/localRouting';
-import { diplomahanBoundaries, DIPLAHAN_BOUNDS, DIPLAHAN_CENTER } from '@/data/diplahan-boundary';
-import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
+import { getMapFocusLocation } from '@/lib/mapFocus';
 import type { EmergencyReport, EvacuationCenter, SafeRoute } from '@/types/index';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { AlertTriangle, Shield, RefreshCw, LocateFixed, MapPin } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { toast } from 'sonner';
 
 // Fix Leaflet default icon
 delete (L.Icon.Default.prototype as unknown as Record<string,unknown>)._getIconUrl;
@@ -48,9 +48,9 @@ function makeMarker(color: string) {
 function getRouteUnavailableMessage(reason: RoadRouteUnavailableReason): string {
   switch (reason) {
     case 'start-outside-coverage':
-      return 'Your current location is outside the downloaded road coverage. Offline routes are limited to mapped roads around Diplahan.';
+      return 'Your location is more than 300 m from a mapped road or outside downloaded road coverage. Move closer to a mapped road and try again.';
     case 'destination-outside-coverage':
-      return 'No mapped road is close enough to this destination. Pin it closer to a mapped road.';
+      return 'No mapped road is within 500 m of this destination. Pin it closer to a mapped road.';
     case 'disconnected':
       return 'The nearby roads are not connected in the downloaded map. Try pinning closer to a main road.';
   }
@@ -396,6 +396,11 @@ export default function ResidentMap() {
       result.route.destinationNodeId,
       destination.coordinates.join(','),
       landslideSignature,
+      safeRoutes
+        .filter(route => route.is_active)
+        .map(route => `${route.id}:${route.report_id}:${route.path.length}`)
+        .sort()
+        .join(','),
     ].join('|');
     if (routePlanSignatureRef.current === planSignature) return;
     routePlanSignatureRef.current = planSignature;
@@ -409,22 +414,60 @@ export default function ResidentMap() {
         myPos,
         destination.coordinates,
       )) {
-      landslideDetour = true;
-      const alternatives = calculateRoadRouteAlternatives(
-        myPos,
-        destination.coordinates,
-        landslideAvoidanceAreas,
-      );
-      if (alternatives.routes.length === 0) {
+      const affectedReports = reports.filter(report => (
+        report.emergency_type === 'landslide'
+        && (report.status === 'open' || report.status === 'in_progress')
+        && report.latitude !== null
+        && report.longitude !== null
+        && roadRouteIntersectsAvoidanceAreas(
+          result.route,
+          [{ center: [report.latitude, report.longitude], radiusMeters: LANDSLIDE_AVOIDANCE_RADIUS_METERS }],
+          myPos,
+          destination.coordinates,
+        )
+      ));
+      if (affectedReports.length !== 1) {
         routePlanRef.current = null;
         setRoadRoutes([]);
         setSelectedRouteIndex(0);
         setIsLandslideDetour(false);
         setRouteBlockedByLandslide(true);
-        setRouteUnavailableReason(alternatives.unavailableReason);
+        setRouteUnavailableReason(null);
         return;
       }
-      nextRoutes = alternatives.routes;
+
+      const publishedRoute = safeRoutes.find(route => (
+        route.is_active && route.report_id === affectedReports[0].id
+      ));
+      if (!publishedRoute) {
+        routePlanRef.current = null;
+        setRoadRoutes([]);
+        setSelectedRouteIndex(0);
+        setIsLandslideDetour(false);
+        setRouteBlockedByLandslide(true);
+        setRouteUnavailableReason(null);
+        return;
+      }
+
+      const detour = calculateRoadRouteThroughPublishedDetour(
+        myPos,
+        destination.coordinates,
+        publishedRoute.path.map(point => [point.latitude, point.longitude] as [number, number]),
+        landslideAvoidanceAreas,
+        publishedRoute.title,
+      );
+      if (!detour.route) {
+        routePlanRef.current = null;
+        setRoadRoutes([]);
+        setSelectedRouteIndex(0);
+        setIsLandslideDetour(false);
+        setRouteBlockedByLandslide(true);
+        setRouteUnavailableReason(null);
+        return;
+      }
+
+      nextRoutes = [detour.route];
+      landslideDetour = true;
     }
 
     const nextRoute = nextRoutes[0];
@@ -445,7 +488,7 @@ export default function ResidentMap() {
     setIsLandslideDetour(landslideDetour);
     setRouteBlockedByLandslide(false);
     setRouteUnavailableReason(null);
-  }, [destination, landslideAvoidanceAreas, landslideSignature, myPos, tracking]);
+  }, [destination, landslideAvoidanceAreas, landslideSignature, myPos, reports, safeRoutes, tracking]);
 
   useEffect(() => {
     const destinationLayer = destinationLayerRef.current;
@@ -462,24 +505,48 @@ export default function ResidentMap() {
         const route = roadRoutes[index];
         if (!route) return;
         const selected = index === selectedRouteIndex;
-        const line = L.polyline([myPos, ...route.points, destination.coordinates], {
-          color: roadRoutes.length > 1
+        const color = isLandslideDetour
+          ? '#15803d'
+          : roadRoutes.length > 1
             ? selected ? '#15803d' : '#0ea5e9'
-            : '#2563eb',
-          weight: selected ? 6 : 4,
-          opacity: selected ? 0.95 : 0.65,
-          lineCap: 'round',
-          lineJoin: 'round',
-        }).addTo(destinationLayer);
-        line.bindTooltip(`Route ${index + 1} · ${formatRouteDistance(route.distanceMeters)}`);
-        line.on('click', () => setSelectedRouteIndex(index));
+            : '#2563eb';
+        const routeSegments = route.segments ?? [route.points];
+        routeSegments.forEach(segment => {
+          if (segment.length < 2) return;
+          const line = L.polyline(segment.map(point => L.latLng(point[0], point[1])), {
+            color,
+            weight: selected ? 6 : 4,
+            opacity: selected ? 0.95 : 0.65,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(destinationLayer);
+          line.bindTooltip(`Route ${index + 1} · ${formatRouteDistance(route.distanceMeters)}`);
+          line.on('click', () => setSelectedRouteIndex(index));
+        });
+        const firstRoadPoint = route.points[0];
+        const lastRoadPoint = route.points[route.points.length - 1];
+        const dashedLineStyle = {
+          color: '#475569',
+          weight: 3,
+          opacity: 0.85,
+          dashArray: '4 6',
+        };
+        if (firstRoadPoint) {
+          L.polyline([myPos, [firstRoadPoint[0], firstRoadPoint[1]]], dashedLineStyle).addTo(destinationLayer);
+        }
+        if (lastRoadPoint) {
+          L.polyline([[lastRoadPoint[0], lastRoadPoint[1]], destination.coordinates], dashedLineStyle).addTo(destinationLayer);
+        }
+        route.offRoadConnectors?.forEach(connector => {
+          L.polyline(connector.map(point => L.latLng(point[0], point[1])), dashedLineStyle).addTo(destinationLayer);
+        });
       });
     }
 
     L.marker(destination.coordinates, { icon: makeMarker('#2563eb') })
       .bindTooltip(`Destination: ${destination.name}`, { permanent: true, direction: 'top' })
       .addTo(destinationLayer);
-  }, [destination, myPos, roadRoutes, selectedRouteIndex]);
+  }, [destination, isLandslideDetour, myPos, roadRoutes, selectedRouteIndex]);
 
   useEffect(() => {
     if (!tracking || !myPos || !destination || hasArrivedRef.current) return;
@@ -516,8 +583,12 @@ export default function ResidentMap() {
     const routeLayer = routeLayerRef.current;
     if (!routeLayer) return;
     routeLayer.clearLayers();
-    const activeReportIds = new Set(reports.map(report => report.id));
-    safeRoutes.filter(route => route.report_id !== null && activeReportIds.has(route.report_id)).forEach(route => {
+    const activeReportIds = new Set(
+      reports
+        .filter(report => report.status === 'open' || report.status === 'in_progress')
+        .map(report => report.id),
+    );
+    safeRoutes.filter(route => route.is_active && route.report_id !== null && activeReportIds.has(route.report_id)).forEach(route => {
       const latLngs = route.path.map(point => L.latLng(point.latitude, point.longitude));
       if (latLngs.length < 2) return;
       L.polyline(latLngs, {
@@ -536,7 +607,7 @@ export default function ResidentMap() {
       const heading = document.createElement('strong');
       heading.textContent = route.title;
       const note = document.createElement('p');
-      note.textContent = 'Operator-drawn proposal. Confirm road access and safety with responders before travel.';
+      note.textContent = 'Staff-published detour proposal. Confirm road access and current conditions with responders before travel.';
       content.append(heading, note);
       line.bindPopup(content).bindTooltip(route.title);
     });
@@ -666,15 +737,15 @@ export default function ResidentMap() {
                 ? `Waiting for your GPS location to calculate an offline road route to ${destination.name}…`
                 : `Destination set for ${destination.name}. Allow location access or press Track my location to calculate a road route.`
               : destination
-                ? routeUnavailableReason
-                  ? routeBlockedByLandslide
-                    ? 'No mapped detour around the reported landslide could be calculated. Contact local responders for a confirmed route.'
-                    : `${getRouteUnavailableMessage(routeUnavailableReason)} Arrival alerts are within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin, not the barangay boundary.`
-                  : roadRoute
-                    ? isLandslideDetour
-                      ? `${roadRoutes.length} suggested landslide detour${roadRoutes.length === 1 ? '' : 's'} to ${destination.name}. GPS stays on this device.`
-                      : `Offline road route to ${destination.name} · ${formatRouteDistance(roadRoute.distanceMeters)}. GPS stays on this device; arrival is within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin.`
-                    : `Calculating an offline road route to ${destination.name}…`
+                ? routeBlockedByLandslide
+                  ? 'The road route crosses an active reported landslide, but no usable staff-published detour is available. Contact local responders.'
+                  : routeUnavailableReason
+                    ? `${getRouteUnavailableMessage(routeUnavailableReason)} Arrival alerts are within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin, not the barangay boundary.`
+                    : roadRoute
+                      ? isLandslideDetour
+                        ? `Route to ${destination.name} follows a staff-published landslide detour and mapped roads. GPS stays on this device.`
+                        : `Offline road route to ${destination.name} · ${formatRouteDistance(roadRoute.distanceMeters)}. GPS stays on this device; arrival is within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin.`
+                      : `Calculating an offline road route to ${destination.name}…`
               : selectedBarangay
                 ? `No approximate location is available for ${selectedBarangay}. Pin a destination manually, then start tracking.`
                 : 'Choose a barangay to pin its approximate location and start tracking for offline road directions.'}
@@ -688,7 +759,7 @@ export default function ResidentMap() {
             <>
               <p className="text-xs font-semibold">
                 {isLandslideDetour
-                  ? `Suggested detour ${selectedRouteIndex + 1} of ${roadRoutes.length} · ${formatRouteDistance(roadRoute.distanceMeters)}`
+                  ? `Published landslide detour · ${formatRouteDistance(roadRoute.distanceMeters)}`
                   : `Road route · ${formatRouteDistance(roadRoute.distanceMeters)}`}
               </p>
               {roadRoutes.length > 1 && (
@@ -708,7 +779,7 @@ export default function ResidentMap() {
               )}
               {isLandslideDetour && (
                 <p className="mt-2 rounded bg-amber-50 p-2 text-[10px] leading-relaxed text-amber-950">
-                  These approximate routes avoid a {LANDSLIDE_AVOIDANCE_RADIUS_METERS} m radius around active reported landslides. They are not confirmed safe; follow responder instructions and verify road conditions.
+                  This route uses a staff-published detour around the reported landslide. Solid lines follow mapped roads; dashed segments show short road connections. This is not confirmation that roads are currently safe.
                 </p>
               )}
               <p className="mt-1 text-sm font-medium">{roadRoute.instructions[0]}</p>
@@ -724,13 +795,13 @@ export default function ResidentMap() {
                 </details>
               )}
               <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-                Approximate directions from available OpenStreetMap data. Verify road access and conditions before travel.
+                Solid lines follow mapped roads; dashed segments connect to mapped roads. Verify road access and conditions before travel.
               </p>
             </>
           ) : (
             <p className="text-xs">
               {routeBlockedByLandslide
-                ? 'No mapped detour around the reported landslide could be calculated. Contact local responders for a confirmed route.'
+                ? 'The road route crosses an active reported landslide, but no usable staff-published detour is available. Contact local responders.'
                 : routeUnavailableReason
                   ? getRouteUnavailableMessage(routeUnavailableReason)
                   : myPos

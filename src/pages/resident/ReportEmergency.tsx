@@ -25,16 +25,8 @@ const EMERGENCY_TYPES = [
   { value: 'other', label: 'Other' },
 ];
 
-const SEVERITY_LEVELS = [
-  { value: 'low', label: 'Low', color: 'text-[hsl(var(--severity-low))]' },
-  { value: 'moderate', label: 'Moderate', color: 'text-[hsl(var(--severity-moderate))]' },
-  { value: 'high', label: 'High', color: 'text-[hsl(var(--severity-high))]' },
-  { value: 'critical', label: 'Critical', color: 'text-[hsl(var(--severity-critical))]' },
-];
-
 const schema = z.object({
   emergency_type: z.string().min(1, 'Select emergency type'),
-  severity: z.string().min(1, 'Select severity level'),
   description: z.string().min(5, 'Describe the emergency'),
 });
 type FormData = z.infer<typeof schema>;
@@ -278,7 +270,6 @@ export default function ReportEmergency() {
       setUploading(Boolean(photoFile));
       const { error } = await submitReport({
         emergency_type: values.emergency_type as never,
-        severity: values.severity as never,
         description: values.description,
         latitude: location?.lat ?? null,
         longitude: location?.lng ?? null,
@@ -511,23 +502,6 @@ export default function ReportEmergency() {
                     <FormControl><SelectTrigger className="border-slate-300 bg-white text-slate-900"><SelectValue placeholder="Select type…" /></SelectTrigger></FormControl>
                     <SelectContent>
                       {EMERGENCY_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-
-              <FormField control={form.control} name="severity" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="text-sm font-semibold text-slate-900">Severity Level</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value ?? ''}>
-                    <FormControl><SelectTrigger className="border-slate-300 bg-white text-slate-900"><SelectValue placeholder="Select severity…" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      {SEVERITY_LEVELS.map(s => (
-                        <SelectItem key={s.value} value={s.value}>
-                          <span className={s.color}>{s.label}</span>
-                        </SelectItem>
-                      ))}
                     </SelectContent>
                   </Select>
                   <FormMessage />

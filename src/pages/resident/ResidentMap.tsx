@@ -2,7 +2,19 @@ import L from 'leaflet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import 'leaflet/dist/leaflet.css';
-import { AlertTriangle, LocateFixed, MapPin, RefreshCw, Shield } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUp,
+  CheckCircle2,
+  Clock3,
+  CornerUpRight,
+  Flag,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  RefreshCw,
+  Shield,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -104,8 +116,12 @@ export default function ResidentMap() {
   const [isLandslideDetour, setIsLandslideDetour] = useState(false);
   const [routeBlockedByLandslide, setRouteBlockedByLandslide] = useState(false);
   const [routeUnavailableReason, setRouteUnavailableReason] = useState<RoadRouteUnavailableReason | null>(null);
+  const [routeWasUpdated, setRouteWasUpdated] = useState(false);
   const [loading, setLoading] = useState(true);
   const roadRoute = roadRoutes[selectedRouteIndex] ?? null;
+  const estimatedMinutes = roadRoute
+    ? Math.max(1, Math.round(roadRoute.distanceMeters / 1000 / 20 * 60))
+    : null;
   const landslideAvoidanceAreas = useMemo<RouteAvoidanceArea[]>(() => reports
     .filter((report): report is EmergencyReport & { latitude: number; longitude: number } => (
       report.emergency_type === 'landslide'
@@ -245,6 +261,7 @@ export default function ResidentMap() {
       setIsLandslideDetour(false);
       setRouteBlockedByLandslide(false);
       setRouteUnavailableReason(null);
+      setRouteWasUpdated(false);
       setDestination({
         name: selectedBarangay,
         coordinates: [event.latlng.lat, event.latlng.lng],
@@ -320,6 +337,7 @@ export default function ResidentMap() {
     setIsLandslideDetour(false);
     setRouteBlockedByLandslide(false);
     setRouteUnavailableReason(null);
+    setRouteWasUpdated(false);
     setSelectedBarangay(name);
     setDestination(null);
     setPinningDestination(false);
@@ -479,6 +497,7 @@ export default function ResidentMap() {
       && previousRoute.destinationNodeId === nextRoute.destinationNodeId
       && !previousRoute.nodeIds.includes(nextRoute.startNodeId)
     ) {
+      setRouteWasUpdated(true);
       toast.info('You left the planned road route. Updating directions.');
     }
 
@@ -489,6 +508,12 @@ export default function ResidentMap() {
     setRouteBlockedByLandslide(false);
     setRouteUnavailableReason(null);
   }, [destination, landslideAvoidanceAreas, landslideSignature, myPos, reports, safeRoutes, tracking]);
+
+  useEffect(() => {
+    if (!routeWasUpdated) return;
+    const timer = window.setTimeout(() => setRouteWasUpdated(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [routeWasUpdated]);
 
   useEffect(() => {
     const destinationLayer = destinationLayerRef.current;
@@ -637,7 +662,7 @@ export default function ResidentMap() {
   }, [loadData]);
 
   return (
-    <div className="relative h-[calc(100vh-56px)] md:h-screen flex flex-col">
+    <div className="relative flex h-[calc(100dvh-56px)] flex-col overflow-y-auto md:overflow-hidden">
       {/* Top bar */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card shrink-0">
         <div>
@@ -721,6 +746,7 @@ export default function ResidentMap() {
               setIsLandslideDetour(false);
               setRouteBlockedByLandslide(false);
               setRouteUnavailableReason(null);
+              setRouteWasUpdated(false);
               setDestination(null);
               setPinningDestination(false);
               hasArrivedRef.current = false;
@@ -732,102 +758,181 @@ export default function ResidentMap() {
         <p className="basis-full text-[11px] text-muted-foreground sm:basis-auto">
           {destinationLoading
             ? `Finding an approximate map location for ${selectedBarangay}…`
-            : destination && !myPos
-              ? tracking
-                ? `Waiting for your GPS location to calculate an offline road route to ${destination.name}…`
-                : `Destination set for ${destination.name}. Allow location access or press Track my location to calculate a road route.`
-              : destination
-                ? routeBlockedByLandslide
-                  ? 'The road route crosses an active reported landslide, but no usable staff-published detour is available. Contact local responders.'
-                  : routeUnavailableReason
-                    ? `${getRouteUnavailableMessage(routeUnavailableReason)} Arrival alerts are within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin, not the barangay boundary.`
-                    : roadRoute
-                      ? isLandslideDetour
-                        ? `Route to ${destination.name} follows a staff-published landslide detour and mapped roads. GPS stays on this device.`
-                        : `Offline road route to ${destination.name} · ${formatRouteDistance(roadRoute.distanceMeters)}. GPS stays on this device; arrival is within ${ARRIVAL_RADIUS_METERS} m of the ${destination.source} pin.`
-                      : `Calculating an offline road route to ${destination.name}…`
-              : selectedBarangay
-                ? `No approximate location is available for ${selectedBarangay}. Pin a destination manually, then start tracking.`
-                : 'Choose a barangay to pin its approximate location and start tracking for offline road directions.'}
+            : destination
+              ? `Destination: ${destination.name}${destination.source === 'approximate' ? ' · approximate pin' : ' · manual pin'}`
+              : 'Choose a barangay to set a destination, or pin one directly on the map.'}
         </p>
       </div>
 
-      <div ref={mapDivRef} className="flex-1 min-h-0 w-full" />
-      {destination && (
-        <div className="absolute bottom-8 left-3 z-[1000] max-h-[40vh] w-[min(26rem,calc(100%-1.5rem))] overflow-y-auto rounded border border-border bg-white/95 p-3 text-foreground shadow-lg">
-          {roadRoute ? (
-            <>
-              <p className="text-xs font-semibold">
-                {isLandslideDetour
-                  ? `Published landslide detour · ${formatRouteDistance(roadRoute.distanceMeters)}`
-                  : `Road route · ${formatRouteDistance(roadRoute.distanceMeters)}`}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <section className="relative min-h-[48vh] flex-1 lg:min-h-0" aria-label="Map">
+          <div ref={mapDivRef} className="absolute inset-0 w-full" />
+          <div className="absolute bottom-3 left-3 z-[1000] rounded-lg border border-slate-200 bg-white/95 p-3 text-slate-800 shadow-lg backdrop-blur">
+            <p className="text-xs font-semibold">Map legend</p>
+            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[10px]">
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-orange-500" />Incident</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-cyan-500" />Evacuation center</span>
+              <span className="flex items-center gap-1.5"><span className="h-1 w-3 rounded bg-blue-600" />Your route</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-sky-400 ring-1 ring-sky-700" />Your location</span>
+            </div>
+          </div>
+          {safeRoutes.length > 0 && (
+            <div className="absolute left-3 top-3 z-[1000] max-w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-emerald-200 bg-white/95 p-3 text-emerald-950 shadow-lg backdrop-blur">
+              <p className="text-xs font-semibold">Published landslide detour{safeRoutes.length === 1 ? '' : 's'} ({safeRoutes.length})</p>
+              <p className="mt-1 text-xs">{safeRoutes[0].title}</p>
+              <p className="mt-1 text-[10px] leading-relaxed">
+                Tap a green route for details. Confirm road access and safety with responders before travel.
               </p>
-              {roadRoutes.length > 1 && (
-                <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Choose a route alternative">
-                  {roadRoutes.map((route, index) => (
-                    <Button
-                      key={`${route.startNodeId}-${route.destinationNodeId}-${index}`}
-                      variant={selectedRouteIndex === index ? 'default' : 'outline'}
-                      size="sm"
-                      className="h-7 px-2 text-[10px]"
-                      onClick={() => setSelectedRouteIndex(index)}
-                    >
-                      Route {index + 1} · {formatRouteDistance(route.distanceMeters)}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {isLandslideDetour && (
-                <p className="mt-2 rounded bg-amber-50 p-2 text-[10px] leading-relaxed text-amber-950">
-                  This route uses a staff-published detour around the reported landslide. Solid lines follow mapped roads; dashed segments show short road connections. This is not confirmation that roads are currently safe.
-                </p>
-              )}
-              <p className="mt-1 text-sm font-medium">{roadRoute.instructions[0]}</p>
-              {roadRoute.instructions.length > 1 && (
-                <details className="mt-2 text-xs">
-                  <summary className="cursor-pointer font-medium">Turn-by-turn directions</summary>
-                  <ol className="mt-2 list-inside list-decimal space-y-1">
-                    {roadRoute.instructions.map((instruction, index) => (
-                      <li key={`${index}-${instruction}`}>{instruction}</li>
-                    ))}
-                    <li>You have reached barangay {destination.name}.</li>
-                  </ol>
-                </details>
-              )}
-              <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-                Solid lines follow mapped roads; dashed segments connect to mapped roads. Verify road access and conditions before travel.
-              </p>
-            </>
-          ) : (
-            <p className="text-xs">
-              {routeBlockedByLandslide
-                ? 'The road route crosses an active reported landslide, but no usable staff-published detour is available. Contact local responders.'
-                : routeUnavailableReason
-                  ? getRouteUnavailableMessage(routeUnavailableReason)
-                  : myPos
-                    ? 'Calculating your offline road route…'
-                    : 'Allow location access to calculate your offline road route.'}
-            </p>
+            </div>
           )}
-          <a
-            className="mt-2 inline-block text-[10px] text-muted-foreground underline"
-            href="https://www.openstreetmap.org/copyright"
-            target="_blank"
-            rel="noreferrer"
-          >
-            © OpenStreetMap contributors · road data under ODbL
-          </a>
-        </div>
-      )}
-      {safeRoutes.length > 0 && (
-        <div className="absolute left-3 top-[4.5rem] z-[1000] max-w-[min(22rem,calc(100%-1.5rem))] rounded border border-green-200 bg-white/95 p-3 text-green-950 shadow-lg">
-          <p className="text-xs font-semibold">Published landslide detour{safeRoutes.length === 1 ? '' : 's'} ({safeRoutes.length})</p>
-          <p className="mt-1 text-xs">{safeRoutes[0].title}</p>
-          <p className="mt-1 text-[10px] leading-relaxed">
-            Tap a green route for details. Confirm road access and safety with responders before travel.
-          </p>
-        </div>
-      )}
+        </section>
+
+        <aside className="z-[1001] w-full shrink-0 overflow-y-auto border-t border-slate-200 bg-slate-50 text-slate-900 lg:w-[360px] lg:border-l lg:border-t-0">
+          <div className="flex items-center justify-between bg-slate-900 px-4 py-3 text-white">
+            <div className="flex items-center gap-2">
+              <Navigation className="h-4 w-4" />
+              <h2 className="text-sm font-semibold">Navigation</h2>
+            </div>
+            <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${tracking ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-700 text-slate-200'}`}>
+              <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${tracking ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+              {tracking ? 'LIVE' : 'PAUSED'}
+            </span>
+          </div>
+
+          <div className="space-y-4 p-4">
+            {destination ? (
+              <>
+                <div className="grid grid-cols-2 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white py-3">
+                  <div className="px-3">
+                    <p className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><Navigation className="h-3.5 w-3.5 text-blue-600" />DISTANCE</p>
+                    <p className="mt-1 text-xl font-bold">{roadRoute ? formatRouteDistance(roadRoute.distanceMeters) : '—'}</p>
+                  </div>
+                  <div className="px-3">
+                    <p className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><Clock3 className="h-3.5 w-3.5 text-blue-600" />EST. TIME</p>
+                    <p className="mt-1 text-xl font-bold">{estimatedMinutes !== null ? `${estimatedMinutes} min` : '—'}</p>
+                  </div>
+                </div>
+
+                <div className={`flex gap-2 rounded-lg border p-3 ${routeBlockedByLandslide || (myPos && routeUnavailableReason) ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-emerald-200 bg-emerald-50 text-emerald-950'}`}>
+                  {routeBlockedByLandslide || (myPos && routeUnavailableReason)
+                    ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />}
+                  <div>
+                    <p className="text-xs font-semibold">
+                      {routeBlockedByLandslide
+                        ? 'Landslide conflict'
+                        : !roadRoute
+                          ? myPos ? 'Route unavailable' : 'Waiting for GPS'
+                        : isLandslideDetour
+                          ? 'Staff detour in use'
+                          : 'Hazard screening'}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-relaxed">
+                      {routeBlockedByLandslide
+                        ? 'The route crosses a reported landslide and no published detour is available. Contact local responders.'
+                        : !roadRoute
+                          ? myPos
+                            ? routeUnavailableReason
+                              ? getRouteUnavailableMessage(routeUnavailableReason)
+                              : 'No route is available yet.'
+                            : 'Allow location access to calculate an offline road route.'
+                        : isLandslideDetour
+                          ? 'A staff-published detour avoids the reported landslide. Confirm access with responders.'
+                          : 'No active reported landslide conflict detected on this route. Road conditions can change.'}
+                    </p>
+                  </div>
+                </div>
+
+                {routeWasUpdated && (
+                  <div role="status" className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900">
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    Route automatically updated from your location
+                  </div>
+                )}
+
+                {roadRoute ? (
+                  <>
+                    <div className="rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        {isLandslideDetour ? 'Published landslide detour' : 'Current route'}
+                      </p>
+                      <p className="mt-1 text-sm font-semibold">{roadRoute.instructions[0]}</p>
+                      {roadRoutes.length > 1 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Choose a route alternative">
+                          {roadRoutes.map((route, index) => (
+                            <Button
+                              key={`${route.startNodeId}-${route.destinationNodeId}-${index}`}
+                              variant={selectedRouteIndex === index ? 'default' : 'outline'}
+                              size="sm"
+                              className="h-7 px-2 text-[10px]"
+                              onClick={() => setSelectedRouteIndex(index)}
+                            >
+                              Route {index + 1} · {formatRouteDistance(route.distanceMeters)}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="mb-3 text-xs font-semibold">Route steps</p>
+                      <ol className="space-y-0">
+                        {roadRoute.instructions.map((instruction, index) => (
+                          <li key={`${index}-${instruction}`} className="relative flex gap-3 pb-4 last:pb-0">
+                            {index < roadRoute.instructions.length - 1 && <span className="absolute left-[9px] top-5 h-full border-l border-slate-200" />}
+                            <span className="z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-700">
+                              {index === 0 ? <ArrowUp className="h-3 w-3" /> : <CornerUpRight className="h-3 w-3" />}
+                            </span>
+                            <span className="pt-0.5 text-xs leading-relaxed">{instruction}</span>
+                          </li>
+                        ))}
+                        <li className="flex gap-3 pt-1">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Flag className="h-3 w-3" /></span>
+                          <span className="pt-0.5 text-xs font-medium">Arrive at {destination.name}</span>
+                        </li>
+                      </ol>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-700">
+                    {destinationLoading
+                      ? `Finding an approximate map location for ${destination.name}…`
+                      : !myPos
+                        ? 'Allow location access or start tracking to calculate an offline road route.'
+                        : routeBlockedByLandslide
+                          ? 'No usable route is available around the reported landslide. Contact local responders.'
+                          : routeUnavailableReason
+                            ? getRouteUnavailableMessage(routeUnavailableReason)
+                            : 'Calculating your offline road route…'}
+                  </div>
+                )}
+
+                <p className="text-[10px] leading-relaxed text-slate-500">
+                  GPS stays on this device. Time is an estimate based on local road speed; confirm road access and conditions before travel.
+                  {' '}<a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+                </p>
+                <div className="flex gap-2">
+                  <Button className="flex-1 gap-2" onClick={toggleTracking}>
+                    {tracking ? <><LocateFixed className="h-4 w-4" />Pause navigation</> : <><Navigation className="h-4 w-4" />Start navigation</>}
+                  </Button>
+                  {myPos && (
+                    <Button variant="outline" size="icon" aria-label="Center map on my location" onClick={centerOnMyLocation}>
+                      <LocateFixed className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center">
+                <MapPin className="mx-auto h-6 w-6 text-blue-600" />
+                <p className="mt-2 text-sm font-semibold">Choose a destination</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  Select a barangay above or pin a destination on the map. Start tracking to get live route updates.
+                </p>
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }

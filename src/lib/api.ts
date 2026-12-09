@@ -47,7 +47,7 @@ export async function setUserActive(id: string, is_active: boolean) {
 }
 
 export async function submitReport(payload: {
-  emergency_type: EmergencyReport['emergency_type']; severity: EmergencyReport['severity'];
+  emergency_type: EmergencyReport['emergency_type']; severity?: EmergencyReport['severity'];
   description: string; latitude: number | null; longitude: number | null;
   address_text: string; photo_url: string | null; photo?: File | null;
 }) {
@@ -63,9 +63,9 @@ export async function submitReport(payload: {
 }
 
 export async function submitPublicReport(payload: {
-  emergency_type: EmergencyReport['emergency_type']; severity: EmergencyReport['severity'];
-  description: string; latitude: number | null; longitude: number | null;
-  address_text: string; caller_name: string; caller_phone: string;
+  emergency_type: EmergencyReport['emergency_type'];
+  description: string | null; latitude: number | null; longitude: number | null;
+  address_text: string;
 }) {
   return result(apiRequest<EmergencyReport>('public-report', {
     method: 'POST',

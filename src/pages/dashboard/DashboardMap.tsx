@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { format } from 'date-fns';
 import {
   AlertTriangle, Bell, Check, Crosshair, Layers, LocateFixed,
-  Map as MapIcon, Maximize2, RefreshCw, Route, Search, Shield, Undo2, UserPlus, X,
+  Map as MapIcon, Maximize2, RefreshCw, RotateCcw, Route, Search, Shield, Undo2, UserPlus, X,
 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -39,6 +39,8 @@ const sensorIcon = markerIcon('#1672c4', '<path d="M12 22s8-4.5 8-12a8 8 0 1 0-1
 const shelterIcon = markerIcon('#64748b', '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-8h6v8"/>');
 
 interface SelectedReport extends EmergencyReport { _selected?: boolean }
+
+const GENERATED_DETOUR_COLORS = ['#2563eb', '#d97706', '#7c3aed'];
 
 function createIncidentPopup(report: EmergencyReport, onGenerateRoute: (() => void) | null) {
   const content = document.createElement('div');
@@ -220,8 +222,9 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     setSelectedGeneratedRouteIndex(0);
     setRoutePoints(candidates[0].points.map(([latitude, longitude]) => ({ latitude, longitude })));
     setRouteTitle('Landslide detour 1');
+    const allCandidatePoints = candidates.flatMap(route => route.points);
     mapRef.current?.fitBounds(
-      L.latLngBounds(candidates[0].points.map(([latitude, longitude]) => L.latLng(latitude, longitude))),
+      L.latLngBounds(allCandidatePoints.map(([latitude, longitude]) => L.latLng(latitude, longitude))),
       { padding: [40, 40], maxZoom: 16 },
     );
     toast.info(`Generated ${candidates.length} approximate road route${candidates.length === 1 ? '' : 's'}. Review road conditions before publishing.`);
@@ -369,7 +372,8 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
     filteredReports.forEach(r => {
       if (r.status !== 'open' && r.status !== 'in_progress') return;
       if (r.latitude === null || r.longitude === null) return;
-      L.circleMarker([r.latitude, r.longitude], {
+      const reportPosition: [number, number] = [r.latitude, r.longitude];
+      L.circleMarker(reportPosition, {
         radius: 12,
         color: '#dc2626',
         weight: 2,
@@ -378,7 +382,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         className: 'incident-location-pulse',
         interactive: false,
       }).addTo(reportLayer);
-      L.marker([r.latitude, r.longitude], {
+      L.marker(reportPosition, {
         icon: markerIcon(
           '#c62828',
           '<path d="M12 8v4m0 4h.01"/><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0Z"/>',
@@ -405,7 +409,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
           setSelected(r);
           setResponderId('');
           setDispatchOpen(canAssignResponders);
-          mapRef.current?.setView([r.latitude, r.longitude], 17, { animate: true });
+          mapRef.current?.setView(reportPosition, 17, { animate: true });
         })
         .addTo(reportLayer);
     });
@@ -465,7 +469,38 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
       .filter(route => route.is_active && route.report_id !== null && activeReportIds.has(route.report_id))
       .forEach(route => addRoute(route.path, route.title));
     const isGeneratedPreview = generatedRoutes.length > 0 && !drawingRoute;
-    if (routePoints.length >= 2) addRoute(routePoints, routeTitle, true, isGeneratedPreview);
+    if (isGeneratedPreview) {
+      generatedRoutes.forEach((route, index) => {
+        const selectedCandidate = index === selectedGeneratedRouteIndex;
+        const latLngs = route.points.map(([latitude, longitude]) => L.latLng(latitude, longitude));
+        if (latLngs.length < 2) return;
+
+        L.polyline(latLngs, {
+          color: '#fff',
+          weight: selectedCandidate ? 12 : 9,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(routeLayer);
+        const line = L.polyline(latLngs, {
+          color: GENERATED_DETOUR_COLORS[index % GENERATED_DETOUR_COLORS.length],
+          weight: selectedCandidate ? 7 : 5,
+          opacity: selectedCandidate ? 1 : 0.78,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(routeLayer);
+        line
+          .bindTooltip(`Option ${index + 1} · ${formatRouteDistance(route.distanceMeters)} · Click to select`, { sticky: true })
+          .on('click', event => {
+            L.DomEvent.stopPropagation(event.originalEvent);
+            setSelectedGeneratedRouteIndex(index);
+            setRoutePoints(route.points.map(([latitude, longitude]) => ({ latitude, longitude })));
+            setRouteTitle(`Landslide detour ${index + 1}`);
+          });
+      });
+    } else if (routePoints.length >= 2) {
+      addRoute(routePoints, routeTitle, true);
+    }
     routePoints.forEach((point, index) => {
       if (isGeneratedPreview && index !== 0 && index !== routePoints.length - 1) return;
       L.circleMarker([point.latitude, point.longitude], {
@@ -476,7 +511,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
         fillOpacity: 1,
       }).addTo(routeLayer);
     });
-  }, [reports, routePoints, routeTitle, safeRoutes, generatedRoutes, drawingRoute]);
+  }, [reports, routePoints, routeTitle, safeRoutes, generatedRoutes, selectedGeneratedRouteIndex, drawingRoute]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -668,6 +703,32 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
             <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-yellow-400 ring-2 ring-yellow-100" />High-Risk Area</div>
             <div className="mb-1 flex items-center gap-2 text-sm"><span className="h-3 w-3 rounded-full bg-purple-600 ring-2 ring-purple-100" />Medical Emergency</div>
             <div className="flex items-center gap-2 text-sm"><span className="h-0 w-5 border-t-2 border-dashed border-slate-500" />Municipal Boundary</div>
+            {generatedRoutes.length > 0 && !drawingRoute && (
+              <div className="mt-2 border-t border-slate-200 pt-2">
+                <p className="mb-1 text-[11px] font-semibold">Generated detours</p>
+                {generatedRoutes.map((route, index) => (
+                  <button
+                    key={`${route.startNodeId}-${route.destinationNodeId}-${index}`}
+                    type="button"
+                    aria-pressed={selectedGeneratedRouteIndex === index}
+                    className={`flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[11px] ${
+                      selectedGeneratedRouteIndex === index ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                    onClick={() => {
+                      setSelectedGeneratedRouteIndex(index);
+                      setRoutePoints(route.points.map(([latitude, longitude]) => ({ latitude, longitude })));
+                      setRouteTitle(`Landslide detour ${index + 1}`);
+                    }}
+                  >
+                    <span
+                      className="h-1 w-5 shrink-0 rounded"
+                      style={{ backgroundColor: GENERATED_DETOUR_COLORS[index % GENERATED_DETOUR_COLORS.length] }}
+                    />
+                    Option {index + 1} · {formatRouteDistance(route.distanceMeters)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -774,6 +835,7 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
                             size="sm"
                             variant={selectedGeneratedRouteIndex === index ? 'default' : 'outline'}
                             className="h-7 px-2 text-[10px]"
+                            aria-pressed={selectedGeneratedRouteIndex === index}
                             onClick={() => {
                               setSelectedGeneratedRouteIndex(index);
                               setRoutePoints(route.points.map(([latitude, longitude]) => ({ latitude, longitude })));
@@ -784,17 +846,35 @@ export default function DashboardMap({ embedded = false }: { embedded?: boolean 
                               );
                             }}
                           >
+                            <span
+                              className="mr-1.5 inline-block h-1.5 w-4 rounded-full"
+                              style={{ backgroundColor: GENERATED_DETOUR_COLORS[index % GENERATED_DETOUR_COLORS.length] }}
+                            />
                             Option {index + 1} · {formatRouteDistance(route.distanceMeters)}
                           </Button>
                         ))}
                       </div>
+                      {generatedRoutes[selectedGeneratedRouteIndex] && (
+                        <div className="rounded border border-slate-200 bg-slate-50 p-2">
+                          <p className="text-[11px] font-semibold">
+                            Selected option · {formatRouteDistance(generatedRoutes[selectedGeneratedRouteIndex].distanceMeters)}
+                          </p>
+                          <ol className="mt-1 list-inside list-decimal space-y-0.5 text-[10px] leading-relaxed text-slate-700">
+                            {generatedRoutes[selectedGeneratedRouteIndex].instructions.slice(0, 3).map((instruction, index) => (
+                              <li key={`${index}-${instruction}`}>{instruction}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
                       <Input value={routeTitle} onChange={event => setRouteTitle(event.target.value)} maxLength={160} aria-label="Safe route name" className="h-8 border-slate-300 bg-white text-xs text-black" />
                       {routePoints.length > 100 && (
                         <p className="text-[10px] text-red-700">
                           This candidate has {routePoints.length} points; routes must have no more than 100 points to publish.
                         </p>
                       )}
-                      <p className="text-[10px] leading-relaxed">Route preview: solid amber follows the mapped-road candidate.</p>
+                      <p className="text-[10px] leading-relaxed">
+                        All candidate lines are shown on the map. Click a line or an option to preview it, then publish the selected detour.
+                      </p>
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="h-8 flex-1 border-slate-300 bg-white text-xs text-slate-900 hover:bg-slate-100 hover:text-black" onClick={cancelRouteDrawing} disabled={savingRoute}>
                           Cancel

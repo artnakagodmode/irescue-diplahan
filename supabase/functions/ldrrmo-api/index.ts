@@ -2033,8 +2033,8 @@ Deno.serve(async request => {
       if ((latitude === null) !== (longitude === null)) throw new ApiError('Provide both coordinates, or leave both empty.');
       const address = requiredText(body.address_text, 'Location', 255, true);
       const callerName = requiredText(body.caller_name, 'Name', 120, true);
-      const callerPhone = requiredText(body.caller_phone, 'Phone', 40);
-      const description = requiredText(body.description, 'Description', 5000);
+      const callerPhone = requiredText(body.caller_phone, 'Phone', 40, true);
+      const description = requiredText(body.description, 'Description', 5000, true);
       let referenceNumber = `LD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       for (let attempt = 0; attempt < 3; attempt++) {
         const existing = await one<JsonRecord>('emergency_reports', {

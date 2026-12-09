@@ -10,9 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 export default function PublicReportPage() {
   const [emergencyType, setEmergencyType] = useState('');
-  const [severity, setSeverity] = useState('moderate');
-  const [callerName, setCallerName] = useState('');
-  const [callerPhone, setCallerPhone] = useState('');
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -41,20 +38,17 @@ export default function PublicReportPage() {
   };
 
   const submit = async () => {
-    if (!emergencyType || !callerPhone.trim() || !description.trim()) {
-      toast.error('Choose an emergency type and provide your phone number and description.');
+    if (!emergencyType) {
+      toast.error('Choose an emergency type.');
       return;
     }
     setSubmitting(true);
     const { data, error } = await submitPublicReport({
       emergency_type: emergencyType as never,
-      severity: severity as never,
-      description: description.trim(),
+      description: description.trim() || null,
       latitude: coords?.latitude ?? null,
       longitude: coords?.longitude ?? null,
       address_text: address.trim(),
-      caller_name: callerName.trim(),
-      caller_phone: callerPhone.trim(),
     });
     setSubmitting(false);
     if (error) {
@@ -92,14 +86,7 @@ export default function PublicReportPage() {
           </div>
         </div>
         <div className="space-y-4 p-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="mb-1 block text-sm font-semibold">Incident Type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger><SelectValue placeholder="Select incident type" /></SelectTrigger><SelectContent>{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
-            <div><label className="mb-1 block text-sm font-semibold">Severity Level</label><Select value={severity} onValueChange={setSeverity}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['low','moderate','high','critical'].map(level => <SelectItem key={level} value={level} className="capitalize">{level}</SelectItem>)}</SelectContent></Select></div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="mb-1 block text-sm font-semibold">Reporter Name</label><Input value={callerName} onChange={event => setCallerName(event.target.value)} placeholder="Full name (optional)" /></div>
-            <div><label className="mb-1 block text-sm font-semibold">Reporter Phone Number *</label><Input value={callerPhone} onChange={event => setCallerPhone(event.target.value)} placeholder="09XXXXXXXXX" /></div>
-          </div>
+          <div><label className="mb-1 block text-sm font-semibold">Incident Type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger><SelectValue placeholder="Select incident type" /></SelectTrigger><SelectContent>{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
           <div><label className="mb-1 block text-sm font-semibold">Barangay and Incident Location</label><Input value={address} onChange={event => setAddress(event.target.value)} placeholder="Barangay, street, landmark" /></div>
           <div>
             <Button type="button" variant="outline" className="w-full" onClick={detectLocation} disabled={gpsLoading}>
@@ -108,7 +95,7 @@ export default function PublicReportPage() {
             </Button>
             {coords && <p className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700"><span><strong>Latitude:</strong> {coords.latitude.toFixed(6)}</span><span><strong>Longitude:</strong> {coords.longitude.toFixed(6)}</span></p>}
           </div>
-          <div><label className="mb-1 block text-sm font-semibold">Incident Description *</label><Textarea value={description} onChange={event => setDescription(event.target.value)} className="min-h-28" placeholder="Describe what happened, people involved, and immediate hazards." /></div>
+          <div><label className="mb-1 block text-sm font-semibold">Incident Description <span className="font-normal text-slate-500">(optional)</span></label><Textarea value={description} onChange={event => setDescription(event.target.value)} className="min-h-28" placeholder="Describe what happened, people involved, and immediate hazards." /></div>
           <Button className="w-full" onClick={() => void submit()} disabled={submitting}>
             {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}            {submitting ? 'Submitting Emergency Report...' : 'Submit Emergency Report'}
           </Button>

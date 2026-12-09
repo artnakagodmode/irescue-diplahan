@@ -27,14 +27,14 @@ export default function ReportStatusPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-slate-100 p-3 sm:p-6">
+    <main className="min-h-screen bg-slate-100 p-3 text-slate-900 sm:p-6">
       <div className="mx-auto max-w-xl">
         <Link to="/" className="mb-3 inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900"><ArrowLeft className="h-3.5 w-3.5" />Back</Link>
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <h1 className="text-lg font-bold text-slate-900">Check report status</h1>
           <p className="mt-1 text-xs text-slate-500">Enter the incident reference number issued after submission.</p>
           <div className="mt-4 flex gap-2">
-            <Input value={reference} onChange={event => setReference(event.target.value)} placeholder="LD-20261206-XXXXXXXX" />
+            <Input value={reference} onChange={event => setReference(event.target.value)} className="border-slate-300 bg-white text-slate-900 placeholder:text-slate-500" placeholder="LD-20261206-XXXXXXXX" />
             <Button onClick={() => void lookup()} disabled={loading}>{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}</Button>
           </div>
           {error && <p className="mt-3 rounded bg-red-50 p-3 text-xs text-red-700">{error}</p>}

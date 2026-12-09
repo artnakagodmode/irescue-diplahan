@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 import { submitPublicReport } from '@/lib/api';
+import { DIPLAHAN_BARANGAYS } from '@/data/diplahan-barangays';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -10,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 export default function PublicReportPage() {
   const [emergencyType, setEmergencyType] = useState('');
+  const [barangay, setBarangay] = useState('');
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -42,13 +44,17 @@ export default function PublicReportPage() {
       toast.error('Choose an emergency type.');
       return;
     }
+    if (!barangay && !address.trim() && !coords) {
+      toast.error('Choose a barangay, enter a location, or use your current GPS location.');
+      return;
+    }
     setSubmitting(true);
     const { data, error } = await submitPublicReport({
       emergency_type: emergencyType as never,
       description: description.trim() || null,
       latitude: coords?.latitude ?? null,
       longitude: coords?.longitude ?? null,
-      address_text: address.trim(),
+      address_text: [barangay ? `Brgy. ${barangay}` : '', address.trim()].filter(Boolean).join(', '),
     });
     setSubmitting(false);
     if (error) {
@@ -87,7 +93,18 @@ export default function PublicReportPage() {
         </div>
         <div className="space-y-4 p-5">
           <div><label className="mb-1 block text-sm font-semibold text-slate-900">Incident Type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger className="border-slate-300 bg-white text-slate-900 data-[placeholder]:text-slate-500"><SelectValue placeholder="Select incident type" /></SelectTrigger><SelectContent className="bg-white text-slate-900">{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
-          <div><label className="mb-1 block text-sm font-semibold text-slate-900">Barangay and Incident Location</label><Input value={address} onChange={event => setAddress(event.target.value)} className="border-slate-300 bg-white text-slate-900 placeholder:text-slate-500" placeholder="Barangay, street, landmark" /></div>
+          <div>
+            <label htmlFor="public-report-barangay" className="mb-1 block text-sm font-semibold text-slate-900">Barangay</label>
+            <Select value={barangay} onValueChange={setBarangay}>
+              <SelectTrigger id="public-report-barangay" className="border-slate-300 bg-white text-slate-900 data-[placeholder]:text-slate-500">
+                <SelectValue placeholder="Choose a barangay" />
+              </SelectTrigger>
+              <SelectContent className="bg-white text-slate-900">
+                {DIPLAHAN_BARANGAYS.map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div><label htmlFor="public-report-address" className="mb-1 block text-sm font-semibold text-slate-900">Street or Landmark (optional)</label><Input id="public-report-address" value={address} onChange={event => setAddress(event.target.value)} className="border-slate-300 bg-white text-slate-900 placeholder:text-slate-500" placeholder="Street, landmark, or directions" /></div>
           <div>
             <Button type="button" variant="outline" className="w-full border-slate-300 bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" onClick={detectLocation} disabled={gpsLoading}>
               {gpsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MapPin className="mr-2 h-4 w-4" />}

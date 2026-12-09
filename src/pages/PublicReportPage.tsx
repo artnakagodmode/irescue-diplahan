@@ -67,8 +67,8 @@ export default function PublicReportPage() {
           <p className="mt-2 text-sm text-slate-600">Keep this reference number to check the response status.</p>
           <p className="my-5 rounded-lg bg-slate-100 py-4 text-lg font-bold tracking-wide text-slate-900">{reference}</p>
           <div className="flex justify-center gap-2">
-            <Button variant="outline" asChild><Link to="/">Back to home</Link></Button>
-            <Button asChild><Link to={`/status?reference=${encodeURIComponent(reference)}`}>Check status</Link></Button>
+            <Button variant="outline" className="border-slate-300 bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" asChild><Link to="/">Back to home</Link></Button>
+            <Button className="text-slate-950" asChild><Link to={`/status?reference=${encodeURIComponent(reference)}`}>Check status</Link></Button>
           </div>
         </div>
       </main>
@@ -89,14 +89,14 @@ export default function PublicReportPage() {
           <div><label className="mb-1 block text-sm font-semibold text-slate-900">Incident Type *</label><Select value={emergencyType} onValueChange={setEmergencyType}><SelectTrigger className="border-slate-300 bg-white text-slate-900 data-[placeholder]:text-slate-500"><SelectValue placeholder="Select incident type" /></SelectTrigger><SelectContent className="bg-white text-slate-900">{['fire','flood','medical','accident','landslide','earthquake','other'].map(type => <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>)}</SelectContent></Select></div>
           <div><label className="mb-1 block text-sm font-semibold text-slate-900">Barangay and Incident Location</label><Input value={address} onChange={event => setAddress(event.target.value)} className="border-slate-300 bg-white text-slate-900 placeholder:text-slate-500" placeholder="Barangay, street, landmark" /></div>
           <div>
-            <Button type="button" variant="outline" className="w-full" onClick={detectLocation} disabled={gpsLoading}>
+            <Button type="button" variant="outline" className="w-full border-slate-300 bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" onClick={detectLocation} disabled={gpsLoading}>
               {gpsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MapPin className="mr-2 h-4 w-4" />}
               {coords ? 'Current GPS Location Captured' : 'Use My Current GPS Location'}
             </Button>
             {coords && <p className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700"><span><strong>Latitude:</strong> {coords.latitude.toFixed(6)}</span><span><strong>Longitude:</strong> {coords.longitude.toFixed(6)}</span></p>}
           </div>
           <div><label className="mb-1 block text-sm font-semibold text-slate-900">Incident Description <span className="font-normal text-slate-500">(optional)</span></label><Textarea value={description} onChange={event => setDescription(event.target.value)} className="min-h-28 border-slate-300 bg-white text-slate-900 placeholder:text-slate-500" placeholder="Describe what happened, people involved, and immediate hazards." /></div>
-          <Button className="w-full" onClick={() => void submit()} disabled={submitting}>
+          <Button className="w-full text-slate-950" onClick={() => void submit()} disabled={submitting}>
             {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}            {submitting ? 'Submitting Emergency Report...' : 'Submit Emergency Report'}
           </Button>
         </div>
